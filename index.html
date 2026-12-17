@@ -395,7 +395,8 @@ tbody td{padding:11px 13px;color:var(--espresso);}
     <div id="page-productos" class="page-content">
       <div class="card">
         <div class="card-title"><span class="ti">❐</span> Catálogo de Productos
-          <button class="btn btn-primary" style="margin-left:auto" onclick="openProductoModal()">+ Agregar Producto</button>
+          <button class="btn btn-outline btn-sm" style="margin-left:auto" onclick="optimizarFotos()" title="Reduce el tamaño de las fotos">🗜 Optimizar fotos</button>
+          <button class="btn btn-primary" style="margin-left:8px" onclick="openProductoModal()">+ Agregar Producto</button>
         </div>
         <div class="products-grid" id="products-grid"><div class="empty-state" style="grid-column:1/-1"><div class="es-icon">❐</div><p>Agrega tu primer producto</p></div></div>
       </div>
@@ -976,7 +977,7 @@ async function loadAllData(maxIntentos=3) {
   for(let intento=1; intento<=maxIntentos; intento++) {
     try {
       const [prods, ventas, pedidos, ingresos, egresos, compras, config] = await Promise.all([
-        db.from('productos').select('*').order('created_at'),
+        db.from('productos').select('id,created_at,nombre,precio,descripcion').order('created_at'),
         db.from('ventas').select('*').order('created_at'),
         db.from('pedidos').select('*').order('created_at'),
         db.from('ingresos').select('*').order('created_at'),
@@ -995,7 +996,8 @@ async function loadAllData(maxIntentos=3) {
         window._loadError = fallos.join(' | ');
         throw new Error(window._loadError);
       }
-      state.productos = prods.data || [];
+      const _fotosPrev={}; (state.productos||[]).forEach(p=>{ if(p.foto) _fotosPrev[p.id]=p.foto; });
+      state.productos = (prods.data || []).map(p=>Object.assign(p,{foto:_fotosPrev[p.id]||''}));
       state.ventas = ventas.data || [];
       state.pedidos = pedidos.data || [];
       state.ingresos = ingresos.data || [];
@@ -1013,7 +1015,10 @@ async function loadAllData(maxIntentos=3) {
       // Load folio counter
       const folioRes = await db.from('config').select('value').eq('key','folio_counter').maybeSingle();
       state.folioCounter = folioRes.data ? Number(folioRes.data.value)+1 : 1;
+      const fotosRes = await db.from('config').select('value').eq('key','fotos_ok').maybeSingle();
+      state.fotosOk = !!(fotosRes.data && fotosRes.data.value==='1');
       dataLoaded = true;
+      if(state.fotosOk) { try{ cargarFotosProductos(); }catch(e){ console.error(e); } }
       return true;
     } catch(err) {
       console.error('Intento '+intento+' falló:', err);
@@ -1118,17 +1123,80 @@ function openProductoModal(editId) {
     document.getElementById('upload-placeholder').style.display='block';
   }
   document.getElementById('producto-foto-input').value='';
+  fotoCambiada = false;
   openModal('modal-producto');
 }
+// ── FOTOS: compresión y carga aparte (evita descargar fotos pesadas en cada entrada) ──
+let fotoCambiada = false;
+function comprimirDataURL(src, maxPx, calidad){
+  return new Promise((resolve,reject)=>{
+    const img=new Image();
+    img.onerror=()=>reject(new Error('No se pudo leer la imagen'));
+    img.onload=()=>{
+      let w=img.naturalWidth, h=img.naturalHeight;
+      const k=Math.min(1, maxPx/Math.max(w,h));
+      w=Math.max(1,Math.round(w*k)); h=Math.max(1,Math.round(h*k));
+      const c=document.createElement('canvas'); c.width=w; c.height=h;
+      const ctx=c.getContext('2d'); ctx.fillStyle='#fff'; ctx.fillRect(0,0,w,h); ctx.drawImage(img,0,0,w,h);
+      resolve(c.toDataURL('image/jpeg', calidad));
+    };
+    img.src=src;
+  });
+}
+function comprimirImagen(file, maxPx, calidad){
+  return new Promise((resolve,reject)=>{
+    const fr=new FileReader();
+    fr.onerror=()=>reject(new Error('No se pudo leer el archivo'));
+    fr.onload=()=>comprimirDataURL(fr.result, maxPx||600, calidad||0.72).then(resolve,reject);
+    fr.readAsDataURL(file);
+  });
+}
+async function cargarFotosProductos(){
+  if(!state.fotosOk) return;
+  const faltan = state.productos.filter(p=>!p.foto && !p._sinFoto);
+  if(!faltan.length) return;
+  try{
+    const {data,error} = await db.from('productos').select('id,foto').in('id', faltan.map(p=>p.id));
+    if(error||!data) return;
+    data.forEach(r=>{ const p=state.productos.find(x=>x.id===r.id); if(p){ if(r.foto) p.foto=r.foto; else p._sinFoto=true; } });
+    renderProductos();
+  }catch(e){ console.error('Fotos:',e); }
+}
+async function optimizarFotos(){
+  if(!confirm('Se reducirá el tamaño de las fotos de los productos (en pantalla se ven igual). Puede tardar un minuto. ¿Continuar?')) return;
+  showLoading('Optimizando fotos...');
+  const res={ok:0,omitidas:0,fallos:[]};
+  for(const p of state.productos){
+    try{
+      const {data,error}=await db.from('productos').select('foto').eq('id',p.id).maybeSingle();
+      if(error) throw error;
+      const f=data && data.foto;
+      if(!f){ res.omitidas++; p._sinFoto=true; continue; }
+      if(f.length<150000){ p.foto=f; res.omitidas++; continue; }
+      const nueva=await comprimirDataURL(f,600,0.72);
+      const {error:e2}=await db.from('productos').update({foto:nueva}).eq('id',p.id);
+      if(e2) throw e2;
+      p.foto=nueva; res.ok++;
+    }catch(e){ console.error('Optimizar',p.nombre,e); res.fallos.push(p.nombre); }
+  }
+  if(res.fallos.length===0){
+    await db.from('config').upsert({key:'fotos_ok',value:'1'},{onConflict:'key'});
+    state.fotosOk=true;
+  }
+  hideLoading();
+  try{ renderProductos(); }catch(e){}
+  if(res.fallos.length===0) toast('Fotos optimizadas ✓ ('+res.ok+' reducidas)');
+  else alert('No se pudieron optimizar: '+res.fallos.join(', ')+'.\nVuelve a subir la foto de esos productos con ✎ Editar y después presiona "Optimizar fotos" otra vez.');
+}
+
 function previewFoto(input) {
   const file = input.files[0]; if(!file) return;
-  const reader = new FileReader();
-  reader.onload = e => {
-    document.getElementById('foto-preview').src = e.target.result;
+  comprimirImagen(file, 600, 0.72).then(dataUrl=>{
+    document.getElementById('foto-preview').src = dataUrl;
     document.getElementById('foto-preview').style.display='block';
     document.getElementById('upload-placeholder').style.display='none';
-  };
-  reader.readAsDataURL(file);
+    fotoCambiada = true;
+  }).catch(e=>{ console.error(e); toast('⚠ No se pudo leer la foto'); });
 }
 async function saveProducto() {
   const nombre = document.getElementById('prod-nombre').value.trim();
@@ -1139,18 +1207,20 @@ async function saveProducto() {
   showLoading('Guardando producto...');
   if(editProductoId) {
     // Update existing
-    const {error} = await db.from('productos').update({nombre,precio:Number(precio),descripcion,foto}).eq('id',editProductoId);
+    const _payload = {nombre,precio:Number(precio),descripcion};
+    if(fotoCambiada) _payload.foto = foto;   // solo se toca la foto si se eligió una nueva
+    const {error} = await db.from('productos').update(_payload).eq('id',editProductoId);
     hideLoading();
     if(error){toast('⚠ Error actualizando');console.error(error);return;}
     const p = state.productos.find(x=>x.id===editProductoId);
-    if(p) Object.assign(p,{nombre,precio:Number(precio),descripcion,foto});
+    if(p) Object.assign(p, fotoCambiada ? {nombre,precio:Number(precio),descripcion,foto} : {nombre,precio:Number(precio),descripcion});
     editProductoId = null;
     closeModal('modal-producto'); renderProductos(); toast('Producto actualizado ✓');
   } else {
-    const {data,error} = await db.from('productos').insert({nombre,precio:Number(precio),descripcion,foto}).select().single();
+    const {data,error} = await db.from('productos').insert({nombre,precio:Number(precio),descripcion,foto}).select('id,created_at,nombre,precio,descripcion').single();
     hideLoading();
     if(error){toast('⚠ Error guardando');console.error(error);return;}
-    state.productos.push(data);
+    state.productos.push(Object.assign(data,{foto:foto||''}));
     closeModal('modal-producto'); renderProductos(); toast('Producto guardado ✓');
   }
 }
