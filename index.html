@@ -2205,6 +2205,12 @@ function finanzasTodo() {
   renderFinanzas();
 }
 
+// Orden: fecha más reciente primero; si la fecha es igual, el último registrado primero
+function ordenarPorFecha(arr) {
+  const t = x => { const d=parseFechaFin(x.fecha); return d ? d.getTime() : 0; };
+  return [...arr].sort((a,b)=> (t(b)-t(a)) || (Number(b.id)-Number(a.id)));
+}
+
 function renderFinanzas() {
   llenarSelectMes('fin-mes',
     state.ingresos.map(i=>mesKey(i.fecha)).concat(state.egresos.map(e=>mesKey(e.fecha))),
@@ -2230,7 +2236,7 @@ function renderFinanzas() {
 
   const ib=document.getElementById('ingresos-body');
   ib.innerHTML=ingFilt.length===0?'<tr><td colspan="5"><div class="empty-state"><p>Sin ingresos en este período</p></div></td></tr>':
-    [...ingFilt].reverse().map(i=>`<tr>
+    ordenarPorFecha(ingFilt).map(i=>`<tr>
       <td>${i.concepto}</td>
       <td>${i.forma_pago==='efectivo'?'<span class="badge badge-green">💵 Efectivo</span>':'<span class="badge badge-blue">📲 Transferencia</span>'}</td>
       <td class="amount-income">${fmt(i.monto)}</td>
@@ -2240,7 +2246,7 @@ function renderFinanzas() {
 
   const eb=document.getElementById('egresos-body');
   eb.innerHTML=egFilt.length===0?'<tr><td colspan="6"><div class="empty-state"><p>Sin egresos en este período</p></div></td></tr>':
-    [...egFilt].reverse().map(e=>`<tr>
+    ordenarPorFecha(egFilt).map(e=>`<tr>
       <td>${e.concepto}</td>
       <td style="font-size:11px;color:var(--warm-gray)">${e.categoria||'—'}</td>
       <td>${e.forma_pago==='transferencia'?'<span class="badge badge-blue">📲</span>':e.forma_pago==='efectivo'?'<span class="badge badge-green">💵</span>':'—'}</td>
