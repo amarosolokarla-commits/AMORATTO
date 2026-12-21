@@ -357,7 +357,10 @@ tbody td{padding:11px 13px;color:var(--espresso);}
   <div class="main">
     <div class="topbar">
       <span class="topbar-title" id="topbar-title">Dashboard</span>
-      <span class="topbar-date" id="topbar-date"></span>
+      <div style="display:flex;align-items:center;gap:16px">
+        <button class="btn btn-outline btn-sm" id="btn-actualizar" onclick="actualizarAhora()" title="Traer los últimos cambios de todos los dispositivos">↻ Actualizar</button>
+        <span class="topbar-date" id="topbar-date"></span>
+      </div>
     </div>
 
     <!-- DASHBOARD -->
@@ -993,6 +996,21 @@ document.addEventListener('keydown', e => {
 // Ahorra transferencia de Supabase: solo sincroniza si hay actividad reciente y cada varios minutos.
 let _syncBusy=false, _syncUltimo=Date.now(), _actividad=Date.now();
 ['click','keydown','touchstart','mousemove'].forEach(ev=>document.addEventListener(ev,()=>{_actividad=Date.now();},{passive:true}));
+async function actualizarAhora(){
+  if(_syncBusy){toast('Actualizando…');return;}
+  if(!dataLoaded){location.reload();return;}
+  const btn=document.getElementById('btn-actualizar');
+  _syncBusy=true;
+  if(btn){btn.disabled=true;btn.textContent='↻ Actualizando…';}
+  try{
+    const prevError=window._loadError;
+    const ok=await loadAllData(2);
+    if(ok){ refreshAll(); _syncUltimo=Date.now(); toast('Datos actualizados ✓'); }
+    else { dataLoaded=true; window._loadError=prevError; toast('⚠ No se pudo actualizar, intenta de nuevo'); }
+  }catch(e){ console.error('Actualizar:',e); dataLoaded=true; toast('⚠ No se pudo actualizar, intenta de nuevo'); }
+  _syncBusy=false;
+  if(btn){btn.disabled=false;btn.textContent='↻ Actualizar';}
+}
 async function syncSilencioso(minSegundos){
   if(_syncBusy || !dataLoaded) return;
   const app=document.getElementById('app');
@@ -1541,7 +1559,8 @@ let pagoFinalSeleccionado = '';
 
 async function marcarEntregado(id) {
   const ped=state.pedidos.find(p=>p.id===id);if(!ped)return;
-  await db.from('pedidos').update({status:'entregado'}).eq('id',id);
+  const {error:errEnt}=await db.from('pedidos').update({status:'entregado'}).eq('id',id);
+  if(errEnt){console.error(errEnt);toast('⚠ No se pudo guardar el cambio. Revisa tu conexión y vuelve a intentar.');return;}
   ped.status='entregado';
   renderPedidos(); refreshDashboard(); renderProduccion(); renderPorCobrar();
   toast('Pedido #'+ped.num+' entregado — pendiente de pago 💰');
@@ -1581,13 +1600,15 @@ async function confirmarPagoFinal() {
 
 async function _finalizarPedido(id, status, pago) {
   const ped=state.pedidos.find(p=>p.id===id);if(!ped)return;
-  await db.from('pedidos').update({status}).eq('id',id);
+  const {error:errPed}=await db.from('pedidos').update({status}).eq('id',id);
+  if(errPed){console.error(errPed);toast('⚠ No se pudo guardar el cambio. Revisa tu conexión y vuelve a intentar.');return;}
   ped.status=status;
   if(status==='finalizado'&&ped.precio) {
     const now=new Date();
-    const {data:i}=await db.from('ingresos').insert({concepto:`Pedido #${ped.num} — ${ped.cliente}`,monto:Number(ped.precio),forma_pago:pago,fecha:now.toLocaleDateString('es-MX')}).select().single();
+    const {data:i,error:errIng}=await db.from('ingresos').insert({concepto:`Pedido #${ped.num} — ${ped.cliente}`,monto:Number(ped.precio),forma_pago:pago,fecha:now.toLocaleDateString('es-MX')}).select().single();
     if(i) state.ingresos.push(i);
-    toast('Pedido #'+ped.num+' finalizado ✓');
+    if(errIng){console.error(errIng);toast('⚠ Pedido #'+ped.num+' finalizado, pero NO se registró el ingreso en Finanzas. Regístralo a mano.');}
+    else toast('Pedido #'+ped.num+' finalizado ✓');
   } else if(status==='cancelado') {
     renderStock();
     toast('Pedido #'+ped.num+' cancelado — stock liberado');
