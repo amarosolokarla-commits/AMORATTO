@@ -593,12 +593,21 @@ tbody td{padding:11px 13px;color:var(--espresso);}
     <div id="page-stock" class="page-content">
       <div class="card">
         <div class="card-title"><span class="ti">◻</span> Stock por Producto
-          <button class="btn btn-primary btn-sm" style="margin-left:auto" onclick="openStockModal()">✎ Editar Stock</button>
+          <button class="btn btn-primary btn-sm" style="margin-left:auto" onclick="openStockModal()">+ Registrar producción</button>
         </div>
-        <p style="font-size:12px;color:var(--warm-gray);margin-bottom:20px;">Se actualiza cada día: tu producción de hoy menos lo que ya está comprometido para entregar/vender hoy.</p>
+        <p style="font-size:12px;color:var(--warm-gray);margin-bottom:20px;">Registra cuánto produces y en qué fecha. El sistema descuenta solo las ventas y pedidos de cada día, y lo que no se vende pasa al día siguiente.</p>
         <div id="stock-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px;">
-          <div class="empty-state"><div class="es-icon">◻</div><p>Configura el stock de tus productos</p></div>
+          <div class="empty-state"><div class="es-icon">◻</div><p>Registra tu primera producción</p></div>
         </div>
+      </div>
+      <div class="card" id="stock-cal-card" style="display:none">
+        <div class="card-title"><span class="ti">▤</span> Movimiento por día</div>
+        <p style="font-size:12px;color:var(--warm-gray);margin-bottom:14px;">Cada celda se lee así: <strong>arrastre + producción − ventas/pedidos = disponibles al cierre</strong>. Los días futuros muestran lo que ya está comprometido.</p>
+        <div id="stock-cal"></div>
+      </div>
+      <div class="card" id="stock-movs-card" style="display:none">
+        <div class="card-title"><span class="ti">☰</span> Producción registrada</div>
+        <div id="stock-movs"></div>
       </div>
       <div class="card" id="stock-alerta-card" style="display:none;border-left:3px solid var(--danger)">
         <div class="card-title"><span class="ti" style="color:var(--danger)">⚠</span> Stock Bajo o Agotado</div>
@@ -777,14 +786,14 @@ tbody td{padding:11px 13px;color:var(--espresso);}
 <!-- Stock Modal -->
 <div class="modal-overlay" id="modal-stock">
   <div class="modal" style="width:480px">
-    <div class="modal-header"><span class="modal-title">Configurar Stock Semanal</span><button class="modal-close" onclick="closeModal('modal-stock')">×</button></div>
+    <div class="modal-header"><span class="modal-title">Registrar producción</span><button class="modal-close" onclick="closeModal('modal-stock')">×</button></div>
     <div class="modal-body">
       <p style="font-size:12px;color:var(--warm-gray);margin-bottom:18px;">Define cuántas tartas producirás de cada producto esta semana.</p>
       <div id="stock-form-list"></div>
     </div>
     <div class="modal-footer">
       <button class="btn btn-outline" onclick="closeModal('modal-stock')">Cancelar</button>
-      <button class="btn btn-primary" onclick="guardarStock()">Guardar Stock</button>
+      <button class="btn btn-primary" onclick="guardarStock()">Guardar</button>
     </div>
   </div>
 </div>
@@ -902,7 +911,7 @@ const db = createClient(SUPABASE_URL, SUPABASE_KEY);
 
 // Autenticación real via Supabase Auth
 
-let state = { cajaInicial:0, semanaInicio:'', stockTam:{grandes:0,minis:0}, folioCounter:1, productos:[], ventas:[], pedidos:[], ingresos:[], egresos:[], compras:[], pedidoCounter:1 };
+let state = { cajaInicial:0, semanaInicio:'', stockTam:{grandes:0,minis:0}, stockMovs:null, folioCounter:1, productos:[], ventas:[], pedidos:[], ingresos:[], egresos:[], compras:[], pedidoCounter:1 };
 let ventaItems = {};
 let ventaPago = '';
 let ingresoPago = '';
@@ -1048,6 +1057,8 @@ async function loadAllData(maxIntentos=3) {
       // Load stock por tamaños
       const stockRes = await db.from('config').select('value').eq('key','stock_tamanos').maybeSingle();
       state.stockTam = stockRes.data ? JSON.parse(stockRes.data.value||'{"grandes":0,"minis":0}') : {grandes:0,minis:0};
+      const movRes = await db.from('config').select('value').eq('key','stock_movimientos').maybeSingle();
+      state.stockMovs = movRes.data ? JSON.parse(movRes.data.value||'[]') : null;
       // Load folio counter
       const folioRes = await db.from('config').select('value').eq('key','folio_counter').maybeSingle();
       state.folioCounter = folioRes.data ? Number(folioRes.data.value)+1 : 1;
@@ -2442,105 +2453,222 @@ function contarTamanosDesdeTexto(productoStr, cantidadDefault) {
   return {grandes, minis};
 }
 
+// ── STOCK POR DÍA CON ARRASTRE ──
+// Se guardan "movimientos de producción" con fecha. Cada día:
+//   disponible = arrastre del día anterior + producción del día − ventas y pedidos del día
+// Lo que no se vende pasa solo al día siguiente.
+function fechaISO(f) {
+  if(!f) return '';
+  const base = String(f).split(' ')[0].split('T')[0];
+  if(base.includes('-')){const p=base.split('-'); return p.length<3?'':p[0]+'-'+String(p[1]).padStart(2,'0')+'-'+String(p[2]).padStart(2,'0');}
+  const p = base.split('/');
+  if(p.length<3) return '';
+  return p[2]+'-'+String(p[1]).padStart(2,'0')+'-'+String(p[0]).padStart(2,'0');
+}
+function sumarDias(iso, n) {
+  const p = iso.split('-');
+  const d = new Date(Number(p[0]), Number(p[1])-1, Number(p[2]), 12, 0, 0);
+  d.setDate(d.getDate()+n);
+  return toLocalISO(d);
+}
+function labelDiaCorto(iso) {
+  const p = iso.split('-');
+  const d = new Date(Number(p[0]), Number(p[1])-1, Number(p[2]));
+  const dias=['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'];
+  const meses=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
+  return dias[d.getDay()]+' '+d.getDate()+' '+meses[d.getMonth()];
+}
+function getMovsStock() {
+  if(state.stockMovs!==null && state.stockMovs!==undefined) return state.stockMovs;
+  // Primera vez: se toma como punto de partida el stock que ya tenías configurado
+  const st = state.stockTam||{};
+  if(st.setAt && ((st.grandes||0)>0 || (st.minis||0)>0)) {
+    return [{id:'legacy', fecha:toLocalISO(new Date(st.setAt)), grandes:Number(st.grandes)||0, minis:Number(st.minis)||0, nota:'Stock configurado anteriormente'}];
+  }
+  return [];
+}
+function salidasPorFecha() {
+  const map = {};
+  const add = (iso,t)=>{ if(!iso) return; if(!map[iso]) map[iso]={g:0,m:0}; map[iso].g+=t.grandes; map[iso].m+=t.minis; };
+  state.pedidos.forEach(p=>{ if(p.status==='cancelado') return; add(fechaISO(p.fecha), contarTamanosDesdeTexto(p.producto, p.cantidad)); });
+  state.ventas.forEach(v=>{ add(fechaISO(v.fecha), contarTamanosDesdeTexto(v.concepto, v.cantidad)); });
+  return map;
+}
+function calcStockDias() {
+  const movs = getMovsStock();
+  if(movs.length===0) return null;
+  const prod = {};
+  movs.forEach(m=>{ const f=m.fecha; if(!prod[f]) prod[f]={g:0,m:0}; prod[f].g+=Number(m.grandes)||0; prod[f].m+=Number(m.minis)||0; });
+  const sal = salidasPorFecha();
+  const hoy = toLocalISO(new Date());
+  const inicio = Object.keys(prod).sort()[0];
+  const fin = (sumarDias(hoy,7) > inicio) ? sumarDias(hoy,7) : inicio;
+  const filas = [];
+  let bal = {g:0,m:0};
+  for(let d=inicio, guard=0; d<=fin && guard<800; d=sumarDias(d,1), guard++) {
+    const p = prod[d]||{g:0,m:0};
+    const sd = sal[d]||{g:0,m:0};
+    const rawG = bal.g + p.g - sd.g, rawM = bal.m + p.m - sd.m;
+    const fila = {d, arr:{g:bal.g,m:bal.m}, p, s:sd, cierre:{g:Math.max(0,rawG),m:Math.max(0,rawM)}, falta:{g:Math.max(0,-rawG),m:Math.max(0,-rawM)}};
+    filas.push(fila);
+    bal = fila.cierre;
+  }
+  return {filas, hoy, inicio};
+}
+
 function openStockModal() {
   const list = document.getElementById('stock-form-list');
-  const st = state.stockTam||{grandes:0,minis:0};
+  const hoy = toLocalISO(new Date());
+  const inp = 'width:80px;padding:8px 10px;border:1px solid var(--cream-dark);border-radius:2px;font-family:\'Jost\',sans-serif;font-size:14px;text-align:center';
   list.innerHTML = `
-    <p style="font-size:12px;color:var(--warm-gray);margin-bottom:14px">Ingresa el total que produjiste hoy. El sistema resta automáticamente lo comprometido en pedidos pendientes.</p>
+    <p style="font-size:12px;color:var(--warm-gray);margin-bottom:14px">Anota cuántas tartas produjiste y para qué fecha. Se suman a lo que te sobró de días anteriores. Si necesitas restar (merma, regalo, conteo real), usa un número negativo.</p>
+    <div style="display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--cream-dark);">
+      <div style="flex:1;font-size:14px;font-weight:500">📅 Fecha</div>
+      <input type="date" id="stock-input-fecha" value="${hoy}" style="padding:8px 10px;border:1px solid var(--cream-dark);border-radius:2px;font-family:'Jost',sans-serif;font-size:14px">
+    </div>
     <div style="display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--cream-dark);">
       <div style="flex:1"><div style="font-size:14px;font-weight:500">🎂 TARTAS GRANDES</div>
-      <div style="font-size:11px;color:var(--warm-gray)">Total producido (Tradicional + Lotus)</div></div>
-      <input type="number" id="stock-input-grandes" value="${st.grandes||0}" min="0"
-        style="width:80px;padding:8px 10px;border:1px solid var(--cream-dark);border-radius:2px;font-family:'Jost',sans-serif;font-size:14px;text-align:center">
+      <div style="font-size:11px;color:var(--warm-gray)">Tradicional + Lotus</div></div>
+      <input type="number" id="stock-input-grandes" value="0" style="${inp}">
+    </div>
+    <div style="display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--cream-dark);">
+      <div style="flex:1"><div style="font-size:14px;font-weight:500">🧁 TARTAS MINIS</div>
+      <div style="font-size:11px;color:var(--warm-gray)">Tradicional + Lotus</div></div>
+      <input type="number" id="stock-input-minis" value="0" style="${inp}">
     </div>
     <div style="display:flex;align-items:center;gap:12px;padding:12px 0;">
-      <div style="flex:1"><div style="font-size:14px;font-weight:500">🧁 TARTAS MINIS</div>
-      <div style="font-size:11px;color:var(--warm-gray)">Total producido (Tradicional + Lotus)</div></div>
-      <input type="number" id="stock-input-minis" value="${st.minis||0}" min="0"
-        style="width:80px;padding:8px 10px;border:1px solid var(--cream-dark);border-radius:2px;font-family:'Jost',sans-serif;font-size:14px;text-align:center">
+      <div style="flex:1;font-size:14px;font-weight:500">📝 Nota (opcional)</div>
+      <input type="text" id="stock-input-nota" placeholder="Ej. Horneado del viernes" style="width:200px;padding:8px 10px;border:1px solid var(--cream-dark);border-radius:2px;font-family:'Jost',sans-serif;font-size:13px">
     </div>`;
   openModal('modal-stock');
 }
 
+async function leerMovsRemoto() {
+  const r = await db.from('config').select('value').eq('key','stock_movimientos').maybeSingle();
+  if(r.error) throw r.error;
+  return r.data ? JSON.parse(r.data.value||'[]') : null;
+}
+async function escribirMovs(arr) {
+  const r = await db.from('config').upsert({key:'stock_movimientos',value:JSON.stringify(arr)},{onConflict:'key'});
+  if(r.error) throw r.error;
+  state.stockMovs = arr;
+}
+
 async function guardarStock() {
   if(!dataLoaded){toast('⚠ Los datos no han cargado. Recarga la página antes de guardar.');return;}
+  const fecha = document.getElementById('stock-input-fecha').value;
   const grandes = Number(document.getElementById('stock-input-grandes').value)||0;
   const minis = Number(document.getElementById('stock-input-minis').value)||0;
-  state.stockTam = {grandes, minis, setAt:new Date().toISOString()};
-  await db.from('config').upsert({key:'stock_tamanos',value:JSON.stringify(state.stockTam)},{onConflict:'key'});
+  const nota = document.getElementById('stock-input-nota').value.trim();
+  if(!fecha){toast('⚠ Elige la fecha');return;}
+  if(grandes===0 && minis===0){toast('⚠ Escribe cuántas tartas');return;}
+  showLoading('Guardando producción...');
+  try {
+    // Se vuelve a leer lo último guardado para no pisar lo que anotó otra persona
+    const remoto = await leerMovsRemoto();
+    const base = remoto!==null ? remoto : getMovsStock();
+    const nuevo = base.concat([{id:Date.now().toString(36)+Math.random().toString(36).slice(2,6), fecha, grandes, minis, nota}]);
+    await escribirMovs(nuevo);
+    hideLoading();
+  } catch(e) {
+    hideLoading(); console.error(e); toast('⚠ No se pudo guardar la producción'); return;
+  }
   closeModal('modal-stock');
   renderStock();
-  toast('Producción del día guardada ✓');
+  toast('Producción registrada ✓');
 }
 
-function fechaEsHoy(fechaStr) {
-  if(!fechaStr) return false;
-  const hoy = toLocalISO(new Date());
-  const base = fechaStr.split(' ')[0];
-  if(base.includes('-')) return base === hoy; // pedidos: "2026-08-22"
-  const p = base.split('/'); // ventas: "22/8/2026"
-  if(p.length<3) return false;
-  const iso = `${p[2]}-${String(p[1]).padStart(2,'0')}-${String(p[0]).padStart(2,'0')}`;
-  return iso === hoy;
-}
-
-function calcComprometido() {
-  // Stock del día: solo cuenta lo que se entrega/vende HOY. No arrastra otros días.
-  let grandes = 0, minis = 0;
-
-  state.pedidos.forEach(p=>{
-    if(p.status==='cancelado') return;
-    if(!fechaEsHoy(p.fecha)) return;
-    const t = contarTamanosDesdeTexto(p.producto, p.cantidad);
-    grandes += t.grandes; minis += t.minis;
-  });
-
-  state.ventas.forEach(v=>{
-    if(!fechaEsHoy(v.fecha)) return;
-    const t = contarTamanosDesdeTexto(v.concepto, v.cantidad);
-    grandes += t.grandes; minis += t.minis;
-  });
-
-  return {grandes, minis};
+async function eliminarMovStock(id) {
+  if(!confirm('¿Eliminar este registro de producción?')) return;
+  showLoading('Eliminando...');
+  try {
+    const remoto = await leerMovsRemoto();
+    const base = remoto!==null ? remoto : getMovsStock();
+    await escribirMovs(base.filter(m=>m.id!==id));
+    hideLoading();
+  } catch(e) { hideLoading(); console.error(e); toast('⚠ No se pudo eliminar'); return; }
+  renderStock();
+  toast('Registro eliminado');
 }
 
 function renderStock() {
   const grid = document.getElementById('stock-grid');
   if(!grid) return;
-  const st = state.stockTam||{grandes:0,minis:0};
-  const comp = calcComprometido();
-  const dispGrandes = Math.max(0, (st.grandes||0) - comp.grandes);
-  const dispMinis = Math.max(0, (st.minis||0) - comp.minis);
+  const calc = calcStockDias();
+  const calCard = document.getElementById('stock-cal-card');
+  const movCard = document.getElementById('stock-movs-card');
+  const alertCard = document.getElementById('stock-alerta-card');
+  const alertDiv = document.getElementById('stock-alertas');
 
-  const card = (emoji, nombre, total, comprometido, disponible) => {
-    const color = disponible<=0 ? 'var(--danger)' : disponible<=3 ? '#E67E22' : 'var(--success)';
+  if(!calc) {
+    grid.innerHTML = '<div class="empty-state" style="grid-column:1/-1"><div class="es-icon">◻</div><p>Registra tu primera producción con el botón de arriba</p></div>';
+    if(calCard) calCard.style.display='none';
+    if(movCard) movCard.style.display='none';
+    if(alertCard) alertCard.style.display='none';
+    return;
+  }
+
+  const hoy = calc.hoy;
+  const fh = calc.filas.find(f=>f.d===hoy) || {arr:{g:0,m:0}, p:{g:0,m:0}, s:(salidasPorFecha()[hoy]||{g:0,m:0}), cierre:{g:0,m:0}, falta:{g:0,m:0}};
+  const dispG = fh.cierre.g, dispM = fh.cierre.m;
+
+  const fila = (l,v,col) => `<div style="display:flex;justify-content:space-between;margin-bottom:6px;"><span style="font-size:11px;letter-spacing:0.1em;text-transform:uppercase;color:var(--warm-gray)">${l}</span><span style="${col?'color:'+col+';':''}font-weight:500">${v}</span></div>`;
+  const card = (emoji, nombre, arr, prod, sal, disp, falta) => {
+    const color = disp<=0 ? 'var(--danger)' : disp<=3 ? '#E67E22' : 'var(--success)';
     return `<div style="background:var(--white);border-radius:4px;padding:22px;box-shadow:0 2px 8px var(--shadow);border-top:3px solid ${color}">
       <div style="font-size:28px;margin-bottom:8px">${emoji}</div>
       <div style="font-family:'Cormorant Garamond',serif;font-size:18px;font-weight:500;margin-bottom:14px">${nombre}</div>
-      <div style="display:flex;justify-content:space-between;margin-bottom:6px;">
-        <span style="font-size:11px;letter-spacing:0.1em;text-transform:uppercase;color:var(--warm-gray)">Producción total</span>
-        <span style="font-weight:500">${total}</span>
-      </div>
-      <div style="display:flex;justify-content:space-between;margin-bottom:10px;">
-        <span style="font-size:11px;letter-spacing:0.1em;text-transform:uppercase;color:var(--warm-gray)">Comprometidas hoy</span>
-        <span style="color:var(--danger)">${comprometido}</span>
-      </div>
-      <div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--cream-dark);padding-top:10px;">
+      ${fila('Sobrante de ayer', arr)}
+      ${fila('+ Producción de hoy', prod)}
+      ${fila('− Comprometidas hoy', sal, 'var(--danger)')}
+      <div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--cream-dark);padding-top:10px;margin-top:10px;">
         <span style="font-size:10px;letter-spacing:0.12em;text-transform:uppercase;color:var(--warm-gray)">Disponibles</span>
-        <span style="font-family:'Cormorant Garamond',serif;font-size:36px;font-weight:500;color:${color}">${disponible}</span>
+        <span style="font-family:'Cormorant Garamond',serif;font-size:36px;font-weight:500;color:${color};font-variant-numeric:lining-nums">${disp}</span>
       </div>
+      ${falta>0?`<div style="font-size:11px;color:var(--danger);margin-top:6px">Faltan ${falta} para cubrir lo comprometido</div>`:''}
     </div>`;
   };
-  grid.innerHTML = card('🎂','TARTAS GRANDES', st.grandes||0, comp.grandes, dispGrandes)
-                 + card('🧁','TARTAS MINIS', st.minis||0, comp.minis, dispMinis);
-  // Alerts
-  const alertCard = document.getElementById('stock-alerta-card');
-  const alertDiv = document.getElementById('stock-alertas');
+  grid.innerHTML = card('🎂','TARTAS GRANDES', fh.arr.g, fh.p.g, fh.s.g, dispG, fh.falta.g)
+                 + card('🧁','TARTAS MINIS', fh.arr.m, fh.p.m, fh.s.m, dispM, fh.falta.m);
+
+  // Tabla por día: últimos 10 días + próximos 7 (solo días con movimiento; hoy siempre)
+  const desde = sumarDias(hoy,-10);
+  const celda = (arr,p,s,c,falta) => `<span style="color:var(--warm-gray)">${arr} + ${p} − ${s} =</span> <strong style="font-family:'Cormorant Garamond',serif;font-size:18px;color:${c>0?'var(--espresso)':'var(--danger)'}">${c}</strong>${falta>0?` <span style="font-size:10px;color:var(--danger)">(faltan ${falta})</span>`:''}`;
+  const visibles = calc.filas.filter(f=>f.d>=desde && (f.d===hoy || f.p.g||f.p.m||f.s.g||f.s.m));
+  if(calCard){
+    calCard.style.display='block';
+    document.getElementById('stock-cal').innerHTML = `<div class="table-wrap"><table>
+      <thead><tr><th>Día</th><th>🎂 Grandes</th><th>🧁 Minis</th></tr></thead><tbody>
+      ${visibles.map(f=>`<tr style="${f.d===hoy?'background:var(--cream);':''}${f.d>hoy?'opacity:.8;':''}">
+        <td style="white-space:nowrap">${labelDiaCorto(f.d)}${f.d===hoy?' <span style="font-size:9px;letter-spacing:0.12em;color:var(--gold-dark);border:1px solid var(--gold-dark);padding:1px 5px;border-radius:2px">HOY</span>':''}${f.d>hoy?' <span style="font-size:10px;color:var(--warm-gray)">(proyección)</span>':''}</td>
+        <td>${celda(f.arr.g,f.p.g,f.s.g,f.cierre.g,f.falta.g)}</td>
+        <td>${celda(f.arr.m,f.p.m,f.s.m,f.cierre.m,f.falta.m)}</td>
+      </tr>`).join('')}
+      </tbody></table></div>`;
+  }
+
+  // Lista de producción registrada (más reciente primero)
+  const movs = [...getMovsStock()].sort((a,b)=> b.fecha.localeCompare(a.fecha));
+  if(movCard){
+    movCard.style.display='block';
+    document.getElementById('stock-movs').innerHTML = `<div class="table-wrap"><table>
+      <thead><tr><th>Fecha</th><th>Grandes</th><th>Minis</th><th>Nota</th><th></th></tr></thead><tbody>
+      ${movs.slice(0,30).map(m=>`<tr>
+        <td style="white-space:nowrap">${labelDiaCorto(m.fecha)}</td>
+        <td>${Number(m.grandes)>0?'+':''}${m.grandes}</td>
+        <td>${Number(m.minis)>0?'+':''}${m.minis}</td>
+        <td style="color:var(--warm-gray);font-size:12px">${m.nota||''}</td>
+        <td>${m.id==='legacy'?'':`<button class="btn btn-danger btn-sm" onclick="eliminarMovStock('${m.id}')">✕</button>`}</td>
+      </tr>`).join('')}
+      </tbody></table></div>${movs.length>30?'<p style="font-size:11px;color:var(--warm-gray);margin-top:8px">Mostrando los 30 más recientes.</p>':''}`;
+  }
+
+  // Alertas (sobre el día de hoy)
   const alertas = [];
-  if(dispGrandes<=0) alertas.push('<div style="font-size:13px;padding:8px 0;color:var(--danger)">⚠ <strong>Tartas Grandes</strong> — AGOTADAS, necesitas producir más</div>');
-  else if(dispGrandes<=3) alertas.push('<div style="font-size:13px;padding:8px 0;color:#E67E22">⚡ <strong>Tartas Grandes</strong> — Solo quedan '+dispGrandes+'</div>');
-  if(dispMinis<=0) alertas.push('<div style="font-size:13px;padding:8px 0;color:var(--danger)">⚠ <strong>Tartas Minis</strong> — AGOTADAS, necesitas producir más</div>');
-  else if(dispMinis<=3) alertas.push('<div style="font-size:13px;padding:8px 0;color:#E67E22">⚡ <strong>Tartas Minis</strong> — Solo quedan '+dispMinis+'</div>');
+  if(dispG<=0) alertas.push('<div style="font-size:13px;padding:8px 0;color:var(--danger)">⚠ <strong>Tartas Grandes</strong> — AGOTADAS, necesitas producir más</div>');
+  else if(dispG<=3) alertas.push('<div style="font-size:13px;padding:8px 0;color:#E67E22">⚡ <strong>Tartas Grandes</strong> — Solo quedan '+dispG+'</div>');
+  if(dispM<=0) alertas.push('<div style="font-size:13px;padding:8px 0;color:var(--danger)">⚠ <strong>Tartas Minis</strong> — AGOTADAS, necesitas producir más</div>');
+  else if(dispM<=3) alertas.push('<div style="font-size:13px;padding:8px 0;color:#E67E22">⚡ <strong>Tartas Minis</strong> — Solo quedan '+dispM+'</div>');
   if(alertas.length>0 && alertCard && alertDiv){alertCard.style.display='block';alertDiv.innerHTML=alertas.join('');}
   else if(alertCard) alertCard.style.display='none';
 }
