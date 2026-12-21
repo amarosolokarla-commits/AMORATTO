@@ -163,10 +163,34 @@ tbody td{padding:11px 13px;color:var(--espresso);}
 
 /* PEDIDOS */
 .pedido-card{background:var(--white);border-radius:4px;padding:16px 20px;box-shadow:0 2px 8px var(--shadow);margin-bottom:10px;border-left:3px solid var(--gold);display:flex;align-items:flex-start;gap:14px;}
-.prod-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:start;}
-.prod-grid .prod-qty{font-variant-numeric:lining-nums;}
-@media(max-width:1150px){.prod-grid{grid-template-columns:repeat(2,minmax(0,1fr));}}
-@media(max-width:720px){.prod-grid{grid-template-columns:1fr;}}
+.pm .pm-head,.pm .pm-row{display:grid;grid-template-columns:var(--cols);}
+.pm .pm-head{font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:var(--warm-gray);padding:0 3px 6px 3px;}
+.pm .pm-head>div{padding:0 14px;}
+.pm .pm-row{background:var(--cream);border-left:3px solid var(--gold);border-radius:4px;margin-bottom:8px;overflow:hidden;}
+.pm .pm-row.atrasado{border-left-color:var(--danger);}
+.pm .pm-row.hoy{border-left-color:var(--gold-dark);box-shadow:0 1px 8px var(--shadow);}
+.pm .pm-cell{padding:12px 14px;min-width:0;border-left:1px solid var(--cream-dark);}
+.pm .pm-cell:first-child{border-left:none;}
+.pm .pm-zone.has{background:var(--white);}
+.pm .pm-day-name{font-family:'Cormorant Garamond',serif;font-size:18px;font-weight:500;color:var(--espresso);text-transform:capitalize;line-height:1.15;}
+.pm .pm-day-sub{font-size:11px;color:var(--warm-gray);margin-top:3px;}
+.pm .pm-tag{display:inline-block;font-size:9px;letter-spacing:0.12em;text-transform:uppercase;margin-top:5px;padding:2px 6px;border-radius:2px;}
+.pm .pm-tag.atr{color:var(--danger);border:1px solid var(--danger);}
+.pm .pm-tag.hoy{color:var(--gold-dark);border:1px solid var(--gold-dark);}
+.pm .pm-line{display:flex;gap:8px;align-items:baseline;margin-bottom:5px;}
+.pm .pm-q{font-family:'Cormorant Garamond',serif;font-size:19px;font-weight:600;color:var(--gold-dark);min-width:20px;font-variant-numeric:lining-nums;}
+.pm .pm-n{font-size:12px;color:var(--espresso);line-height:1.3;}
+.pm .pm-zone .pm-n{color:var(--warm-gray);}
+.pm .pm-vacio{color:#cfc6b8;font-size:12px;}
+.pm .pm-zlabel{display:none;font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:var(--warm-gray);margin-bottom:6px;}
+@media(max-width:900px){
+  .pm .pm-head{display:none;}
+  .pm .pm-row{grid-template-columns:1fr;}
+  .pm .pm-cell{border-left:none;border-top:1px solid var(--cream-dark);}
+  .pm .pm-cell:first-child{border-top:none;}
+  .pm .pm-zlabel{display:block;}
+  .pm .pm-zone:not(.has){display:none;}
+}
 .pedido-card.finalizado{border-left-color:var(--success);opacity:.75;}
 .pedido-card.cancelado{border-left-color:var(--danger);opacity:.6;}
 .pedido-num{font-family:'Cormorant Garamond',serif;font-size:26px;font-weight:300;color:var(--gold-dark);min-width:46px;}
@@ -479,7 +503,7 @@ tbody td{padding:11px 13px;color:var(--espresso);}
         </div>
         <!-- RESUMEN DE PRODUCCIÓN POR DÍA DE ENTREGA -->
         <div id="produccion-resumen" style="margin-bottom:18px;display:none">
-          <div id="produccion-por-dia" class="prod-grid"></div>
+          <div id="produccion-por-dia" class="pm"></div>
         </div>
         <div id="pedidos-list"><div class="empty-state"><div class="es-icon">◎</div><p>Sin pedidos registrados</p></div></div>
       </div>
@@ -1705,55 +1729,53 @@ function renderProduccion() {
   });
 
   resumenEl.style.display='block';
-  contEl.innerHTML = diasOrdenados.map(dia=>{
-    const pedidosDia = porDia[dia];
-    // Conteo de productos del día
-    const conteo = {};
-    pedidosDia.forEach(p=>{
-      const items = parseProdList(p.producto, p.cantidad);
-      Object.entries(items).forEach(([n,q])=>{ conteo[n]=(conteo[n]||0)+q; });
-    });
-    const sorted = Object.entries(conteo).sort((a,b)=>b[1]-a[1]);
 
-    // Por zona del día
+  // Columnas = zonas que aparecen en los pedidos pendientes (mismo orden siempre)
+  const ORDEN_ZONAS = ['XALAPA','SAN MARCOS','COATEPEC','XICO'];
+  const zonasSet = new Set(pendientes.map(p=>(p.zona||'SIN ZONA')));
+  const zonas = [...zonasSet].sort((a,b)=>{
+    const ia=ORDEN_ZONAS.indexOf(a), ib=ORDEN_ZONAS.indexOf(b);
+    if(a==='SIN ZONA') return 1; if(b==='SIN ZONA') return -1;
+    if(ia===-1&&ib===-1) return a.localeCompare(b);
+    if(ia===-1) return 1; if(ib===-1) return -1;
+    return ia-ib;
+  });
+  contEl.style.setProperty('--cols', '150px minmax(0,1.3fr) repeat('+zonas.length+',minmax(0,1fr))');
+
+  const lineas = entries => entries.map(([n,q])=>`<div class="pm-line"><span class="pm-q">${q}</span><span class="pm-n">${n}</span></div>`).join('');
+  const hoyISO = toLocalISO(new Date());
+
+  const head = `<div class="pm-head"><div>Día</div><div>📋 A surtir (total)</div>${zonas.map(z=>`<div>📍 ${z}</div>`).join('')}</div>`;
+
+  contEl.innerHTML = head + diasOrdenados.map(dia=>{
+    const pedidosDia = porDia[dia];
+    const conteo = {};
     const zonaProds = {};
     pedidosDia.forEach(p=>{
       const z = p.zona||'SIN ZONA';
       if(!zonaProds[z]) zonaProds[z]={};
-      const items = parseProdList(p.producto, p.cantidad);
-      Object.entries(items).forEach(([n,q])=>{ zonaProds[z][n]=(zonaProds[z][n]||0)+q; });
+      Object.entries(parseProdList(p.producto, p.cantidad)).forEach(([n,q])=>{
+        conteo[n]=(conteo[n]||0)+q;
+        zonaProds[z][n]=(zonaProds[z][n]||0)+q;
+      });
     });
-
-    const _hoyISO = toLocalISO(new Date());
-    const atrasado = dia!=='SIN FECHA' && dia < _hoyISO;
+    const sorted = Object.entries(conteo).sort((a,b)=>b[1]-a[1]);
+    const atrasado = dia!=='SIN FECHA' && dia < hoyISO;
+    const esHoy = dia===hoyISO;
     return `
-    <div style="background:var(--cream);border-radius:4px;padding:14px 16px;border-left:3px solid ${atrasado?'var(--danger)':'var(--gold)'};">
-      <div style="font-family:'Cormorant Garamond',serif;font-size:17px;font-weight:500;color:var(--espresso);margin-bottom:12px;text-transform:capitalize;">📅 ${fechaLabel(dia)}${atrasado?' <span style="font-size:10px;letter-spacing:0.12em;text-transform:uppercase;color:var(--danger);font-family:Jost,sans-serif;">· atrasado</span>':''} <span style="font-size:11px;font-weight:400;color:var(--warm-gray);text-transform:none">— ${pedidosDia.length} pedido${pedidosDia.length>1?'s':''}</span></div>
-      <div style="font-size:10px;letter-spacing:0.15em;text-transform:uppercase;color:var(--warm-gray);margin-bottom:10px;">📋 Lo que debes surtir</div>
-      <div style="display:grid;grid-template-columns:1fr;gap:8px;margin-bottom:12px;">
-        ${sorted.map(([name,qty])=>`
-          <div style="display:flex;align-items:center;gap:10px;background:var(--white);border-radius:3px;padding:10px 14px;box-shadow:0 1px 4px var(--shadow);">
-            <div style="font-family:'Cormorant Garamond',serif;font-size:26px;font-weight:500;color:var(--gold-dark);min-width:30px;font-variant-numeric:lining-nums">${qty}</div>
-            <div style="font-size:12px;font-weight:500;color:var(--espresso);line-height:1.3">${name}</div>
-          </div>`).join('')}
+    <div class="pm-row${atrasado?' atrasado':''}${esHoy?' hoy':''}">
+      <div class="pm-cell">
+        <div class="pm-day-name">${fechaLabel(dia)}</div>
+        <div class="pm-day-sub">${pedidosDia.length} pedido${pedidosDia.length>1?'s':''}</div>
+        ${atrasado?'<span class="pm-tag atr">Atrasado</span>':''}${esHoy?'<span class="pm-tag hoy">Hoy</span>':''}
       </div>
-      <div style="margin-top:10px;border-top:1px solid var(--cream-dark);padding-top:12px;">
-        <div style="font-size:10px;letter-spacing:0.15em;text-transform:uppercase;color:var(--warm-gray);margin-bottom:10px;">📍 Por Zona</div>
-        <div style="display:flex;gap:10px;flex-wrap:wrap;">
-          ${Object.entries(zonaProds).map(([z,prods])=>`
-            <div style="background:var(--white);border-radius:4px;padding:14px 16px;box-shadow:0 1px 6px var(--shadow);min-width:0;flex:1 1 100%;">
-              <div style="display:flex;align-items:center;gap:6px;margin-bottom:10px;border-bottom:1px solid var(--cream-dark);padding-bottom:8px;">
-                <span style="font-size:16px">📍</span>
-                <span style="font-size:12px;font-weight:500;letter-spacing:0.06em;color:var(--espresso)">${z}</span>
-              </div>
-              ${Object.entries(prods).map(([prod,qty])=>`
-                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-                  <span style="font-size:12px;color:var(--warm-gray)">${prod}</span>
-                  <span style="font-family:'Cormorant Garamond',serif;font-size:18px;font-weight:500;color:var(--gold-dark);font-variant-numeric:lining-nums">${qty}</span>
-                </div>`).join('')}
-            </div>`).join('')}
-        </div>
-      </div>
+      <div class="pm-cell"><div class="pm-zlabel">📋 A surtir (total)</div>${lineas(sorted)}</div>
+      ${zonas.map(z=>{
+        const prods = zonaProds[z];
+        return prods
+          ? `<div class="pm-cell pm-zone has"><div class="pm-zlabel">📍 ${z}</div>${lineas(Object.entries(prods).sort((a,b)=>b[1]-a[1]))}</div>`
+          : `<div class="pm-cell pm-zone"><span class="pm-vacio">—</span></div>`;
+      }).join('')}
     </div>`;
   }).join('');
 }
