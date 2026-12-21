@@ -475,7 +475,7 @@ tbody td{padding:11px 13px;color:var(--espresso);}
         </div>
         <!-- RESUMEN DE PRODUCCIÓN POR DÍA DE ENTREGA -->
         <div id="produccion-resumen" style="margin-bottom:18px;display:none">
-          <div id="produccion-por-dia"></div>
+          <div id="produccion-por-dia" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:14px;align-items:start"></div>
         </div>
         <div id="pedidos-list"><div class="empty-state"><div class="es-icon">◎</div><p>Sin pedidos registrados</p></div></div>
       </div>
@@ -1720,11 +1720,13 @@ function renderProduccion() {
       Object.entries(items).forEach(([n,q])=>{ zonaProds[z][n]=(zonaProds[z][n]||0)+q; });
     });
 
+    const _hoyISO = toLocalISO(new Date());
+    const atrasado = dia!=='SIN FECHA' && dia < _hoyISO;
     return `
-    <div style="background:var(--cream);border-radius:4px;padding:16px 20px;margin-bottom:14px;border-left:3px solid var(--gold);">
-      <div style="font-family:'Cormorant Garamond',serif;font-size:17px;font-weight:500;color:var(--espresso);margin-bottom:12px;text-transform:capitalize;">📅 ${fechaLabel(dia)} <span style="font-size:11px;font-weight:400;color:var(--warm-gray);text-transform:none">— ${pedidosDia.length} pedido${pedidosDia.length>1?'s':''}</span></div>
+    <div style="background:var(--cream);border-radius:4px;padding:16px 20px;border-left:3px solid ${atrasado?'var(--danger)':'var(--gold)'};">
+      <div style="font-family:'Cormorant Garamond',serif;font-size:17px;font-weight:500;color:var(--espresso);margin-bottom:12px;text-transform:capitalize;">📅 ${fechaLabel(dia)}${atrasado?' <span style="font-size:10px;letter-spacing:0.12em;text-transform:uppercase;color:var(--danger);font-family:Jost,sans-serif;">· atrasado</span>':''} <span style="font-size:11px;font-weight:400;color:var(--warm-gray);text-transform:none">— ${pedidosDia.length} pedido${pedidosDia.length>1?'s':''}</span></div>
       <div style="font-size:10px;letter-spacing:0.15em;text-transform:uppercase;color:var(--warm-gray);margin-bottom:10px;">📋 Lo que debes surtir</div>
-      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px;margin-bottom:14px;">
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-bottom:12px;">
         ${sorted.map(([name,qty])=>`
           <div style="display:flex;align-items:center;gap:10px;background:var(--white);border-radius:3px;padding:10px 14px;box-shadow:0 1px 4px var(--shadow);">
             <div style="font-family:'Cormorant Garamond',serif;font-size:28px;font-weight:500;color:var(--gold-dark);min-width:36px">${qty}</div>
@@ -1735,7 +1737,7 @@ function renderProduccion() {
         <div style="font-size:10px;letter-spacing:0.15em;text-transform:uppercase;color:var(--warm-gray);margin-bottom:10px;">📍 Por Zona</div>
         <div style="display:flex;gap:10px;flex-wrap:wrap;">
           ${Object.entries(zonaProds).map(([z,prods])=>`
-            <div style="background:var(--white);border-radius:4px;padding:14px 16px;box-shadow:0 1px 6px var(--shadow);min-width:180px;flex:1;">
+            <div style="background:var(--white);border-radius:4px;padding:14px 16px;box-shadow:0 1px 6px var(--shadow);min-width:150px;flex:1;">
               <div style="display:flex;align-items:center;gap:6px;margin-bottom:10px;border-bottom:1px solid var(--cream-dark);padding-bottom:8px;">
                 <span style="font-size:16px">📍</span>
                 <span style="font-size:12px;font-weight:500;letter-spacing:0.06em;color:var(--espresso)">${z}</span>
