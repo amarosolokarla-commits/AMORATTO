@@ -212,6 +212,7 @@ tbody td{padding:11px 13px;color:var(--espresso);}
 .zdia.atr{background:#F6DADA;border-left-color:#B03A3A;}
 .zdia.hoyd{background:#E9D08A;}
 .zord-l1 .hr{font-size:12px;font-weight:600;background:#3B2F1E;color:#F6E7B8;padding:2px 8px;border-radius:3px;font-variant-numeric:lining-nums;}
+.zord-l1 .ant{font-size:12px;font-weight:500;background:#E3EFDD;color:#2F5A2A;padding:2px 9px;border-radius:10px;}
 .zord-l1 .hr.sin{background:#EEE;color:#888;font-weight:400;}
 .zord{display:flex;gap:12px;align-items:center;padding:10px 0;border-top:1px solid rgba(0,0,0,.08);}
 .zord-main{flex:1;min-width:0;}
@@ -746,7 +747,26 @@ tbody td{padding:11px 13px;color:var(--espresso);}
         </div>
       </div>
       <div style="margin-top:14px;">
-        <div style="font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:var(--warm-gray);margin-bottom:10px;">Forma de Pago</div>
+        <div style="font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:var(--warm-gray);margin-bottom:10px;">¿Dio anticipo? *</div>
+        <div style="display:flex;gap:8px;">
+          <div class="pago-opt" id="ped-ant-no" onclick="selectAnticipo(false)" style="flex:none;padding:8px 22px">No dio</div>
+          <div class="pago-opt" id="ped-ant-si" onclick="selectAnticipo(true)" style="flex:none;padding:8px 22px">Sí dio</div>
+        </div>
+        <div id="ped-ant-det" style="display:none;margin-top:12px;">
+          <div class="form-grid">
+            <div class="form-group"><label>Monto del anticipo ($) *</label><input type="number" id="ped-ant-monto" min="0" step="1" placeholder="0.00" oninput="actualizarRestaAnticipo()"></div>
+            <div class="form-group"><label>¿Cómo lo pagó? *</label>
+              <div style="display:flex;gap:8px;margin-top:4px">
+                <div class="pago-opt" id="pant-opt-efectivo" onclick="selectAnticipoForma('efectivo')" style="flex:none;padding:8px 14px">💵 Efectivo</div>
+                <div class="pago-opt" id="pant-opt-transferencia" onclick="selectAnticipoForma('transferencia')" style="flex:none;padding:8px 14px">📲 Transferencia</div>
+              </div>
+            </div>
+          </div>
+          <div id="ped-ant-resta" style="margin-top:10px;font-size:13px;color:var(--warm-gray)"></div>
+        </div>
+      </div>
+      <div style="margin-top:14px;">
+        <div style="font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:var(--warm-gray);margin-bottom:10px;">Forma de Pago <span style="text-transform:none;letter-spacing:0">(del resto)</span></div>
         <div class="pago-select-wrap">
           <div class="pago-opt" id="ped-opt-efectivo" onclick="selectPagoPedido('efectivo')"><div class="pago-opt-icon">💵</div>Efectivo</div>
           <div class="pago-opt" id="ped-opt-transferencia" onclick="selectPagoPedido('transferencia')"><div class="pago-opt-icon">📲</div>Transferencia</div>
@@ -755,6 +775,22 @@ tbody td{padding:11px 13px;color:var(--espresso);}
       </div>
     </div>
     <div class="modal-footer"><button class="btn btn-outline" onclick="closeModal('modal-pedido')">Cancelar</button><button class="btn btn-primary" onclick="savePedido()">Guardar Pedido</button></div>
+  </div>
+</div>
+
+<!-- Anticipo -->
+<div class="modal-overlay" id="modal-anticipo">
+  <div class="modal" style="width:400px">
+    <div class="modal-header"><span class="modal-title">Registrar anticipo</span><button class="modal-close" onclick="closeModal('modal-anticipo')">×</button></div>
+    <div class="modal-body">
+      <div id="ant-info" style="font-size:13px;color:var(--warm-gray);margin-bottom:14px;line-height:1.6"></div>
+      <div class="form-group"><label>Monto del anticipo ($) *</label><input type="number" id="ant-monto" min="0" step="1" placeholder="0.00"></div>
+      <div style="display:flex;gap:8px;margin-top:12px">
+        <div class="pago-opt" id="ant-opt-efectivo" onclick="selectAntModalForma('efectivo')" style="flex:none;padding:8px 14px">💵 Efectivo</div>
+        <div class="pago-opt" id="ant-opt-transferencia" onclick="selectAntModalForma('transferencia')" style="flex:none;padding:8px 14px">📲 Transferencia</div>
+      </div>
+    </div>
+    <div class="modal-footer"><button class="btn btn-outline" onclick="closeModal('modal-anticipo')">Cancelar</button><button class="btn btn-primary" onclick="confirmarAnticipoModal()">Guardar anticipo</button></div>
   </div>
 </div>
 
@@ -1636,6 +1672,10 @@ function openPedidoModal() {
   pedidoItems={};
   pedidoPago='';
   pedidoZona='';
+  pedAntSi=null; pedAntForma='';
+  document.getElementById('ped-ant-monto').value='';
+  document.getElementById('ped-ant-det').style.display='none';
+  ['ped-ant-no','ped-ant-si','pant-opt-efectivo','pant-opt-transferencia'].forEach(id=>{const el=document.getElementById(id);if(el)el.className='pago-opt';});
   ['ped-opt-efectivo','ped-opt-transferencia','ped-opt-pendiente'].forEach(id=>{const el=document.getElementById(id);if(el)el.className='pago-opt';});
   ['zona-xalapa','zona-san-marcos','zona-coatepec','zona-xico'].forEach(id=>{const el=document.getElementById(id);if(el){el.className='pago-opt';el.style.cssText='flex:none;padding:8px 16px';}});
   renderPedidoProducts();
@@ -1671,6 +1711,7 @@ function changePedQty(id,delta) {
   const amt=document.getElementById('pedamt-'+id);
   if(amt) amt.textContent=n>0?fmt(p.precio*n):'';
   updatePedidoResumen();
+  actualizarRestaAnticipo();
 }
 
 function updatePedidoResumen() {
@@ -1685,6 +1726,63 @@ function updatePedidoResumen() {
   document.getElementById('ped-total-display').textContent=fmt(total);
 }
 function toggleUbicacion(){document.getElementById('grupo-ubicacion').style.display=document.getElementById('ped-tipo-entrega').value==='domicilio'?'block':'none';}
+let pedAntSi = null, pedAntForma = '', antModalId = null, antModalForma = '';
+function anticiposDe(ped){
+  return state.ingresos.filter(i=>{const c=i.concepto||'';return c.startsWith('Anticipo de ')&&c.endsWith('Pedido #'+ped.num);});
+}
+function anticipoMonto(ped){ return anticiposDe(ped).reduce((s,i)=>s+Number(i.monto||0),0); }
+function restaPedido(ped){ return Math.max(0, Number(ped.precio||0)-anticipoMonto(ped)); }
+function _totalPedidoNuevo(){
+  return Object.keys(pedidoItems).reduce((s,id)=>{const p=state.productos.find(x=>x.id==id);return s+(p?p.precio*pedidoItems[id]:0);},0);
+}
+function selectAnticipo(si){
+  pedAntSi=si;
+  document.getElementById('ped-ant-no').className='pago-opt'+(si===false?' selected-efectivo':'');
+  document.getElementById('ped-ant-si').className='pago-opt'+(si===true?' selected-efectivo':'');
+  document.getElementById('ped-ant-det').style.display=si?'block':'none';
+  actualizarRestaAnticipo();
+}
+function selectAnticipoForma(t){
+  pedAntForma=t;
+  ['efectivo','transferencia'].forEach(x=>{document.getElementById('pant-opt-'+x).className='pago-opt'+(x===t?' selected-'+x:'');});
+}
+function actualizarRestaAnticipo(){
+  const el=document.getElementById('ped-ant-resta'); if(!el) return;
+  const m=Number(document.getElementById('ped-ant-monto').value)||0;
+  const t=_totalPedidoNuevo();
+  el.textContent = m>0 ? ('Total '+fmt(t)+' · Anticipo '+fmt(m)+' · Resta '+fmt(Math.max(0,t-m))) : '';
+}
+function selectAntModalForma(t){
+  antModalForma=t;
+  ['efectivo','transferencia'].forEach(x=>{document.getElementById('ant-opt-'+x).className='pago-opt'+(x===t?' selected-'+x:'');});
+}
+function abrirAnticipo(id){
+  const ped=state.pedidos.find(p=>p.id===id); if(!ped) return;
+  antModalId=id; antModalForma='';
+  document.getElementById('ant-monto').value='';
+  ['efectivo','transferencia'].forEach(x=>{document.getElementById('ant-opt-'+x).className='pago-opt';});
+  const a=anticipoMonto(ped);
+  document.getElementById('ant-info').innerHTML='Pedido #'+ped.num+' · <strong>'+ped.cliente+'</strong><br>Total '+fmt(ped.precio||0)+(a>0?' · Anticipos ya registrados '+fmt(a):'')+' · Resta '+fmt(restaPedido(ped));
+  openModal('modal-anticipo');
+}
+async function _insertarAnticipo(ped,monto,forma){
+  const {data,error}=await db.from('ingresos').insert({concepto:'Anticipo de '+ped.cliente+' — Pedido #'+ped.num,monto:Number(monto),forma_pago:forma,fecha:new Date().toLocaleDateString('es-MX')}).select().single();
+  if(error){console.error(error);return false;}
+  if(data) state.ingresos.push(data);
+  return true;
+}
+async function confirmarAnticipoModal(){
+  const ped=state.pedidos.find(p=>p.id===antModalId); if(!ped) return;
+  const m=Number(document.getElementById('ant-monto').value)||0;
+  if(m<=0){toast('⚠ Escribe el monto del anticipo');return;}
+  if(!antModalForma){toast('⚠ Elige cómo pagó el anticipo');return;}
+  if(m>restaPedido(ped)){toast('⚠ El anticipo no puede ser mayor a lo que resta ('+fmt(restaPedido(ped))+')');return;}
+  const ok=await _insertarAnticipo(ped,m,antModalForma);
+  closeModal('modal-anticipo');
+  if(!ok){toast('⚠ No se pudo guardar el anticipo. Intenta de nuevo.');return;}
+  renderPedidos(); renderPorCobrar(); renderFinanzas(); refreshDashboard();
+  toast('Anticipo '+fmt(m)+' registrado. Resta '+fmt(restaPedido(ped))+' ✓');
+}
 async function savePedido() {
   const cliente=document.getElementById('ped-cliente').value.trim();
   const fecha=document.getElementById('ped-fecha').value;
@@ -1694,6 +1792,13 @@ async function savePedido() {
   if(!horaV){toast('⚠ Falta la hora de entrega');return;}
   const ids=Object.keys(pedidoItems);
   if(ids.length===0){toast('⚠ Agrega al menos un producto');return;}
+  if(pedAntSi===null){toast('⚠ Indica si dio anticipo o no');return;}
+  const antM=pedAntSi?(Number(document.getElementById('ped-ant-monto').value)||0):0;
+  if(pedAntSi){
+    if(antM<=0){toast('⚠ Escribe el monto del anticipo');return;}
+    if(!pedAntForma){toast('⚠ Elige cómo pagó el anticipo');return;}
+    if(antM>_totalPedidoNuevo()){toast('⚠ El anticipo no puede ser mayor al total del pedido');return;}
+  }
   // Build producto string and total
   const parts=ids.map(id=>{const p=state.productos.find(x=>x.id==id);return p.nombre+(pedidoItems[id]>1?' ×'+pedidoItems[id]:'');});
   const producto=parts.join(', ');
@@ -1714,9 +1819,14 @@ async function savePedido() {
   hideLoading();
   if(error){toast('⚠ Error guardando pedido');console.error(error);return;}
   state.pedidos.push(data);
+  let msgAnt='';
+  if(pedAntSi && antM>0){
+    const ok=await _insertarAnticipo(data,antM,pedAntForma);
+    msgAnt = ok ? ' · Anticipo '+fmt(antM)+', resta '+fmt(Math.max(0,Number(data.precio||0)-antM)) : ' · ⚠ el anticipo NO se registró en Finanzas, regístralo con el botón $';
+  }
   renderStock();
-  closeModal('modal-pedido'); renderPedidos(); refreshDashboard();
-  toast('Pedido #'+num+' registrado ✓');
+  closeModal('modal-pedido'); renderPedidos(); refreshDashboard(); renderFinanzas(); renderPorCobrar();
+  toast('Pedido #'+num+' registrado ✓'+msgAnt);
 }
 let pedidoFinalizandoId = null;
 let pagoFinalSeleccionado = '';
@@ -1732,7 +1842,7 @@ async function marcarEntregado(id) {
 
 async function updatePedidoStatus(id,status) {
   const ped=state.pedidos.find(p=>p.id===id);if(!ped)return;
-  if(status==='finalizado' && ped.precio && (!ped.forma_pago || ped.forma_pago==='pendiente')) {
+  if(status==='finalizado' && ped.precio && restaPedido(ped)>0 && (!ped.forma_pago || ped.forma_pago==='pendiente')) {
     // Show pago modal instead of confirm()
     pedidoFinalizandoId = id;
     pagoFinalSeleccionado = '';
@@ -1767,17 +1877,21 @@ async function _finalizarPedido(id, status, pago) {
   const {error:errPed}=await db.from('pedidos').update({status}).eq('id',id);
   if(errPed){console.error(errPed);toast('⚠ No se pudo guardar el cambio. Revisa tu conexión y vuelve a intentar.');return;}
   ped.status=status;
-  if(status==='finalizado'&&ped.precio) {
+  const _resta = restaPedido(ped);
+  if(status==='finalizado'&&ped.precio&&_resta<=0) {
+    toast('Pedido #'+ped.num+' finalizado ✓ (ya estaba pagado con anticipo)');
+  } else if(status==='finalizado'&&ped.precio) {
     const now=new Date();
-    const {data:i,error:errIng}=await db.from('ingresos').insert({concepto:`Pedido #${ped.num} — ${ped.cliente}`,monto:Number(ped.precio),forma_pago:pago,fecha:now.toLocaleDateString('es-MX')}).select().single();
+    const {data:i,error:errIng}=await db.from('ingresos').insert({concepto:`Pedido #${ped.num} — ${ped.cliente}`,monto:_resta,forma_pago:pago,fecha:now.toLocaleDateString('es-MX')}).select().single();
     if(i) state.ingresos.push(i);
     if(errIng){console.error(errIng);toast('⚠ Pedido #'+ped.num+' finalizado, pero NO se registró el ingreso en Finanzas. Regístralo a mano.');}
     else toast('Pedido #'+ped.num+' finalizado ✓');
   } else if(status==='cancelado') {
     renderStock();
-    toast('Pedido #'+ped.num+' cancelado — stock liberado');
+    const _a=anticipoMonto(ped);
+    toast('Pedido #'+ped.num+' cancelado — stock liberado'+(_a>0?'. OJO: el anticipo de '+fmt(_a)+' sigue en Finanzas; si lo devolviste, bórralo ahí.':''));
   }
-  renderPedidos(); refreshDashboard(); renderFinanzas(); renderProduccion();
+  renderPedidos(); refreshDashboard(); renderFinanzas(); renderProduccion(); renderPorCobrar();
 }
 let editPedidoPago = 'pendiente';
 let pedidoFiltro = 'pendiente';
@@ -1824,7 +1938,7 @@ function cambiarMesPedidos(){
 async function revertirPedido(id, nuevo) {
   const ped=state.pedidos.find(p=>p.id===id); if(!ped) return;
   const destino = nuevo==='pendiente' ? 'PENDIENTES' : 'POR COBRAR';
-  const extra = ped.status==='finalizado' ? '\n\nSe quitará el ingreso registrado de este pedido en Finanzas.' : '';
+  const extra = ped.status==='finalizado' ? '\n\nSe quitará el ingreso del pago final de este pedido en Finanzas (los anticipos se quedan).' : '';
   if(!confirm('¿Regresar el pedido #'+ped.num+' ('+ped.cliente+') a '+destino+'?'+extra)) return;
   const statusAnterior=ped.status;
   const {error}=await db.from('pedidos').update({status:nuevo}).eq('id',id);
@@ -1838,7 +1952,7 @@ async function revertirPedido(id, nuevo) {
       const {error:e2}=await db.from('ingresos').delete().eq('id',cands[0].id);
       if(e2) msgIng=' (⚠ revisa Finanzas: no se pudo quitar el ingreso)';
       else state.ingresos=state.ingresos.filter(i=>i.id!==cands[0].id);
-    } else {
+    } else if(!(ped.precio && anticipoMonto(ped)>=Number(ped.precio))) {
       msgIng=' (⚠ no encontré su ingreso en Finanzas, revísalo)';
     }
   }
@@ -1863,11 +1977,11 @@ function renderPorCobrar() {
   const porCobrar = state.pedidos.filter(p=>p.status==='entregado');
   if(porCobrar.length===0){el.style.display='none';return;}
   el.style.display='block';
-  const total = porCobrar.reduce((s,p)=>s+Number(p.precio||0),0);
+  const total = porCobrar.reduce((s,p)=>s+restaPedido(p),0);
   document.getElementById('porcobrar-total').textContent = fmt(total);
   lista.innerHTML = porCobrar.map(p=>`
     <div style="background:var(--white);border-radius:3px;padding:8px 14px;box-shadow:0 1px 4px var(--shadow);font-size:12px">
-      <strong>${p.cliente}</strong> · <span style="color:#4A6E8C;font-weight:500">${fmt(p.precio||0)}</span>
+      <strong>${p.cliente}</strong> · <span style="color:#4A6E8C;font-weight:500">${fmt(restaPedido(p))}</span>
       <span style="color:var(--warm-gray);font-size:11px"> · #${String(p.num).padStart(2,'0')}</span>
     </div>`).join('');
 }
@@ -2130,7 +2244,7 @@ function _fechaCortaPed(f){
   return dias[d.getDay()]+' '+d.getDate()+' '+meses[d.getMonth()];
 }
 function renderPedidosPorZona(pendientes, list){
-  const ORDEN=['XALAPA','SAN MARCOS','COATEPEC','XICO'];
+  const ORDEN=['XALAPA','XICO','SAN MARCOS','COATEPEC'];
   const extra=[...new Set(pendientes.map(p=>p.zona||'SIN ZONA'))].filter(z=>!ORDEN.includes(z))
     .sort((a,b)=>a==='SIN ZONA'?1:b==='SIN ZONA'?-1:a.localeCompare(b));
   _zonasPed=[...ORDEN,...extra];
@@ -2163,11 +2277,12 @@ function renderPedidosPorZona(pendientes, list){
         const entrega=p.tipo_entrega==='domicilio'?'📍 '+(p.ubicacion||'Sin dirección'):'🏪 Pasa a recoger';
         h+=`<div class="zord">
           <div class="zord-main">
-            <div class="zord-l1">${p.hora?`<span class="hr">${p.hora}</span>`:'<span class="hr sin">Sin hora</span>'}<span class="n">#${String(p.num).padStart(2,'0')}</span><span class="c">${p.cliente}</span>${p.precio?`<span class="m">${fmt(p.precio)}</span>`:''}</div>
+            <div class="zord-l1">${p.hora?`<span class="hr">${p.hora}</span>`:'<span class="hr sin">Sin hora</span>'}<span class="n">#${String(p.num).padStart(2,'0')}</span><span class="c">${p.cliente}</span>${p.precio?`<span class="m">${fmt(p.precio)}</span>`:''}${anticipoMonto(p)>0?`<span class="ant">Anticipo ${fmt(anticipoMonto(p))} · Resta ${fmt(restaPedido(p))}</span>`:''}</div>
             <div class="zord-l2">${_prodTexto(p)} · ${entrega} · ${pago}${p.notas?'<br>💬 '+p.notas:''}</div>
           </div>
           <div class="zord-act">
             <button class="btn btn-outline btn-sm ib" title="Editar" aria-label="Editar" onclick="abrirEditarPedido(${p.id})">✎</button>
+            <button class="btn btn-outline btn-sm ib" title="Registrar anticipo" aria-label="Registrar anticipo" onclick="abrirAnticipo(${p.id})" style="color:#6B5310;border-color:var(--gold)">$</button>
             <button class="btn btn-outline btn-sm ib" title="Entregado sin pago" aria-label="Entregado sin pago" onclick="marcarEntregado(${p.id})" style="color:#4A6E8C;border-color:#6B8BAE">📦</button>
             <button class="btn btn-danger btn-sm ib" title="Cancelar" aria-label="Cancelar" onclick="updatePedidoStatus(${p.id},'cancelado')">✕</button>
             <button class="btn btn-success btn-sm" onclick="updatePedidoStatus(${p.id},'finalizado')">✓ Finalizado</button>
@@ -2207,7 +2322,7 @@ function renderPedidos() {
       <div class="pedido-info">
         <div class="pedido-name">${p.cliente}</div>
         <div class="pedido-details">
-          📦 ${_prodTexto(p)} ${p.precio?'· '+fmt(p.precio):''}<br>
+          📦 ${_prodTexto(p)} ${p.precio?'· '+fmt(p.precio):''}${anticipoMonto(p)>0?' · <strong>Anticipo '+fmt(anticipoMonto(p))+' · Resta '+fmt(restaPedido(p))+'</strong>':''}<br>
           ${p.forma_pago&&p.forma_pago!=='pendiente'?(p.forma_pago==='efectivo'?'💵 Efectivo':'📲 Transferencia'):'⏳ Pago al entregar'} &nbsp;·&nbsp;
           📅 ${p.fecha}${p.hora?' a las '+p.hora:''}<br>
           ${p.tipo_entrega==='domicilio'?'📍 '+(p.ubicacion||'Sin dirección'):'🏪 Pasa a recoger'}
