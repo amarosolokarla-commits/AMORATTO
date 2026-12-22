@@ -196,6 +196,29 @@ tbody td{padding:11px 13px;color:var(--espresso);}
 .pedido-num{font-family:'Cormorant Garamond',serif;font-size:26px;font-weight:300;color:var(--gold-dark);min-width:46px;}
 .pedido-info{flex:1;}
 .pedido-name{font-size:14px;font-weight:500;margin-bottom:3px;}
+.zbtns{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:12px;}
+.zbtn{display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding:12px 14px;text-align:left;background:var(--white);border:1px solid rgba(0,0,0,.12);border-radius:4px;cursor:pointer;font-family:inherit;color:inherit;box-shadow:0 1px 4px var(--shadow);}
+.zbtn:hover{border-color:var(--gold);}
+.zbtn.on{border:2px solid var(--gold);padding:11px 13px;}
+.zbtn.vacia{opacity:.5;}
+.zbtn .zt{font-size:13px;font-weight:500;}
+.zbtn .zs{font-size:11px;color:var(--warm-gray);}
+.zpanel{background:var(--white);border-radius:4px;padding:4px 16px 10px;box-shadow:0 2px 8px var(--shadow);margin-bottom:14px;}
+.zdia{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--warm-gray);padding:12px 0 4px;display:flex;gap:8px;align-items:center;}
+.zdia .tg{font-size:10px;padding:1px 7px;border-radius:10px;letter-spacing:0;text-transform:none;}
+.zdia .tg.atr{background:#F6DADA;color:#8A2B2B;}
+.zdia .tg.hoy{background:#F3E6BE;color:#6B5310;}
+.zord{display:flex;gap:12px;align-items:center;padding:10px 0;border-top:1px solid rgba(0,0,0,.08);}
+.zord-main{flex:1;min-width:0;}
+.zord-l1{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;font-size:14px;}
+.zord-l1 .n{font-size:11px;color:var(--warm-gray);}
+.zord-l1 .c{font-weight:500;}
+.zord-l1 .m{font-weight:500;color:#4A6E8C;}
+.zord-l2{font-size:12px;color:var(--warm-gray);margin-top:2px;line-height:1.5;}
+.zord-act{display:flex;gap:6px;flex-shrink:0;align-items:center;}
+.zord-act .ib{width:32px;height:32px;padding:0;display:inline-flex;align-items:center;justify-content:center;font-size:14px;}
+@media(max-width:700px){.zord{flex-wrap:wrap;}.zord-act{width:100%;justify-content:flex-end;}}
+
 .pedido-details{font-size:12px;color:var(--warm-gray);line-height:1.9;}
 .pedido-actions{display:flex;flex-direction:column;gap:7px;align-items:flex-end;}
 
@@ -426,7 +449,8 @@ tbody td{padding:11px 13px;color:var(--espresso);}
     <div id="page-productos" class="page-content">
       <div class="card">
         <div class="card-title"><span class="ti">❐</span> Catálogo de Productos
-          <button class="btn btn-outline btn-sm" style="margin-left:auto" onclick="optimizarFotos()" title="Reduce el tamaño de las fotos">🗜 Optimizar fotos</button>
+          <button class="btn btn-outline btn-sm" style="margin-left:auto" onclick="abrirReconciliar()" title="Cambia los nombres viejos en pedidos y ventas por los nombres actuales">🔁 Actualizar nombres en pedidos</button>
+          <button class="btn btn-outline btn-sm" style="margin-left:8px" onclick="optimizarFotos()" title="Reduce el tamaño de las fotos">🗜 Optimizar fotos</button>
           <button class="btn btn-primary" style="margin-left:8px" onclick="openProductoModal()">+ Agregar Producto</button>
         </div>
         <div class="products-grid" id="products-grid"><div class="empty-state" style="grid-column:1/-1"><div class="es-icon">❐</div><p>Agrega tu primer producto</p></div></div>
@@ -785,6 +809,21 @@ tbody td{padding:11px 13px;color:var(--espresso);}
   </div>
 </div>
 
+
+<!-- Reconciliar nombres Modal -->
+<div class="modal-overlay" id="modal-reconciliar">
+  <div class="modal" style="width:680px;max-width:96vw">
+    <div class="modal-header"><span class="modal-title">Actualizar nombres en pedidos y ventas</span><button class="modal-close" onclick="closeModal('modal-reconciliar')">×</button></div>
+    <div class="modal-body">
+      <p style="font-size:12px;color:var(--warm-gray);margin-bottom:14px;">Estos nombres aparecen en tus pedidos o ventas pero ya no existen en Productos. Elige a qué producto actual corresponde cada uno y se cambiará en todos esos registros. Lo que dejes en "No cambiar" no se toca.</p>
+      <div id="reconciliar-list"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-outline" onclick="closeModal('modal-reconciliar')">Cancelar</button>
+      <button class="btn btn-primary" onclick="aplicarReconciliar()">Aplicar cambios</button>
+    </div>
+  </div>
+</div>
 
 <!-- Stock Modal -->
 <div class="modal-overlay" id="modal-stock">
@@ -1280,9 +1319,13 @@ async function saveProducto() {
     hideLoading();
     if(error){toast('⚠ Error actualizando');console.error(error);return;}
     const p = state.productos.find(x=>x.id===editProductoId);
+    const nombreAnterior = p ? p.nombre : '';
     if(p) Object.assign(p, fotoCambiada ? {nombre,precio:Number(precio),descripcion,foto} : {nombre,precio:Number(precio),descripcion});
     editProductoId = null;
     closeModal('modal-producto'); renderProductos(); toast('Producto actualizado ✓');
+    if(nombreAnterior && nombreAnterior.trim().toLowerCase()!==nombre.trim().toLowerCase()) {
+      try{ await renombrarEnRegistros([[nombreAnterior, nombre]], true); }catch(e){ console.error(e); toast('⚠ No se pudo actualizar el nombre en los pedidos'); }
+    }
   } else {
     const {data,error} = await db.from('productos').insert({nombre,precio:Number(precio),descripcion,foto}).select('id,created_at,nombre,precio,descripcion').single();
     hideLoading();
@@ -1291,6 +1334,119 @@ async function saveProducto() {
     closeModal('modal-producto'); renderProductos(); toast('Producto guardado ✓');
   }
 }
+// ── RENOMBRAR PRODUCTOS EN PEDIDOS Y VENTAS ──
+// Los pedidos y ventas guardan el nombre como texto ("TARTA X ×2, TARTA Y"), así que si cambias el
+// nombre de un producto hay que cambiarlo también en esos registros.
+function _partirItem(part) {
+  const lead = part.match(/^\s*/)[0];
+  const rest = part.slice(lead.length);
+  const mX = rest.match(/^(.+?)(\s*[×x]\d+\s*)$/i);
+  if(mX) return {lead, nombre:mX[1], sufijo:mX[2]};
+  const mD = rest.match(/^(.*?)(\s*—.*)$/);
+  if(mD) return {lead, nombre:mD[1], sufijo:mD[2]};
+  return {lead, nombre:rest, sufijo:''};
+}
+function nombresEnTexto(txt) {
+  if(!txt) return [];
+  return String(txt).split(',').map(p=>_partirItem(p).nombre.trim()).filter(Boolean);
+}
+function renombrarEnTexto(txt, mapa) {
+  // mapa: {nombreViejoEnMinusculas: nombreNuevo}. Devuelve el texto nuevo, o null si no cambió nada.
+  if(!txt) return null;
+  let cambio = false;
+  const out = String(txt).split(',').map(part=>{
+    const it = _partirItem(part);
+    const nuevo = mapa[it.nombre.trim().toLowerCase()];
+    if(nuevo!==undefined) { cambio = true; return it.lead + nuevo + it.sufijo; }
+    return part;
+  }).join(',');
+  return cambio ? out : null;
+}
+function _cambiosRenombrar(pares) {
+  const mapa = {};
+  pares.forEach(([v,n])=>{ if(v && n) mapa[String(v).trim().toLowerCase()] = n; });
+  const ped = [], ven = [];
+  state.pedidos.forEach(p=>{ const t=renombrarEnTexto(p.producto,mapa); if(t!==null) ped.push({id:p.id, nuevo:t, ref:p}); });
+  state.ventas.forEach(v=>{ const t=renombrarEnTexto(v.concepto,mapa); if(t!==null) ven.push({id:v.id, nuevo:t, ref:v}); });
+  return {ped, ven};
+}
+async function renombrarEnRegistros(pares, preguntar) {
+  const {ped, ven} = _cambiosRenombrar(pares);
+  if(ped.length+ven.length===0) return 0;
+  if(preguntar && !confirm('Cambiaste el nombre del producto.\n\n¿Actualizarlo también en '+ped.length+' pedido(s) y '+ven.length+' venta(s) que usan el nombre anterior?')) return 0;
+  showLoading('Actualizando nombres...');
+  let fallos = 0;
+  const tareas = [
+    ...ped.map(c=>()=>db.from('pedidos').update({producto:c.nuevo}).eq('id',c.id).then(r=>{ if(r.error){fallos++;console.error(r.error);} else c.ref.producto=c.nuevo; })),
+    ...ven.map(c=>()=>db.from('ventas').update({concepto:c.nuevo}).eq('id',c.id).then(r=>{ if(r.error){fallos++;console.error(r.error);} else c.ref.concepto=c.nuevo; }))
+  ];
+  for(let i=0;i<tareas.length;i+=8) await Promise.all(tareas.slice(i,i+8).map(f=>f()));
+  hideLoading();
+  try{ refreshAll(); }catch(e){ console.error(e); }
+  toast(fallos ? '⚠ Se actualizaron los nombres, pero '+fallos+' registro(s) fallaron. Reintenta.' : 'Nombres actualizados en '+ped.length+' pedido(s) y '+ven.length+' venta(s) ✓');
+  return ped.length+ven.length;
+}
+
+function _tokensNombre(n) {
+  const quitar = new Set(['TARTA','VASCA','DE','CON','Y','GR','GRS','GRAMOS']);
+  const base = String(n||'').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+  const toks = new Set();
+  base.split(/[^A-Z0-9]+/).filter(Boolean).forEach(t=>{
+    if(t==='FAM') t='FAMILIAR';
+    if(/^\d+(GRS?)?$/.test(t)) return;
+    if(!quitar.has(t)) toks.add(t);
+  });
+  if(/\b(420|450)\s*GRS?\b/.test(base)) toks.add('INDIVIDUAL');
+  return toks;
+}
+function _sugerirNombre(viejo) {
+  const a = _tokensNombre(viejo);
+  let mejor = null, mejorScore = 0;
+  state.productos.forEach(p=>{
+    const b = _tokensNombre(p.nombre);
+    let inter = 0; a.forEach(t=>{ if(b.has(t)) inter++; });
+    const union = new Set([...a,...b]).size || 1;
+    const sc = inter/union;
+    if(sc>mejorScore){ mejorScore=sc; mejor=p.nombre; }
+  });
+  return mejorScore>=0.5 ? mejor : '';
+}
+let _reconcilia = [];
+function abrirReconciliar() {
+  const actuales = new Set(state.productos.map(p=>String(p.nombre).trim().toLowerCase()));
+  const cuenta = {};
+  const contar = (txt, campo)=>{ nombresEnTexto(txt).forEach(n=>{
+    const k = n.toLowerCase();
+    if(actuales.has(k)) return;
+    if(!cuenta[k]) cuenta[k] = {nombre:n, ped:0, ven:0};
+    cuenta[k][campo]++;
+  }); };
+  state.pedidos.forEach(p=>contar(p.producto,'ped'));
+  state.ventas.forEach(v=>contar(v.concepto,'ven'));
+  _reconcilia = Object.values(cuenta).sort((a,b)=>(b.ped+b.ven)-(a.ped+a.ven));
+  if(_reconcilia.length===0){ toast('Todos los nombres de pedidos y ventas ya coinciden con tus productos ✓'); return; }
+  const opciones = state.productos.map(p=>p.nombre);
+  document.getElementById('reconciliar-list').innerHTML = _reconcilia.map((r,i)=>{
+    const sug = _sugerirNombre(r.nombre);
+    return `<div style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--cream-dark);flex-wrap:wrap">
+      <div style="flex:1;min-width:200px"><div style="font-size:13px;font-weight:500">${r.nombre}</div>
+        <div style="font-size:11px;color:var(--warm-gray)">${r.ped} pedido(s) · ${r.ven} venta(s)</div></div>
+      <span style="color:var(--warm-gray)">→</span>
+      <select id="reconcilia-sel-${i}" style="flex:1;min-width:220px;padding:8px;border:1px solid var(--cream-dark);border-radius:2px;font-family:'Jost',sans-serif;font-size:12px">
+        <option value="">No cambiar</option>
+        ${opciones.map(o=>`<option value="${o.replace(/"/g,'&quot;')}" ${o===sug?'selected':''}>${o}</option>`).join('')}
+      </select></div>`;
+  }).join('');
+  openModal('modal-reconciliar');
+}
+async function aplicarReconciliar() {
+  const pares = [];
+  _reconcilia.forEach((r,i)=>{ const v=document.getElementById('reconcilia-sel-'+i).value; if(v) pares.push([r.nombre, v]); });
+  if(pares.length===0){ toast('No elegiste ningún cambio'); return; }
+  closeModal('modal-reconciliar');
+  try{ await renombrarEnRegistros(pares, false); }catch(e){ hideLoading(); console.error(e); toast('⚠ No se pudieron actualizar los nombres'); }
+}
+
 async function deleteProducto(id) {
   if(!confirm('¿Eliminar este producto?')) return;
   await db.from('productos').delete().eq('id',id);
@@ -1945,6 +2101,73 @@ async function guardarEdicionPedido() {
   toast('Pedido #'+ped.num+' actualizado ✓');
 }
 
+let zonaAbierta = null;
+let _zonasPed = [];
+function toggleZonaPedidos(i){
+  const z=_zonasPed[i];
+  zonaAbierta = (zonaAbierta===z) ? null : z;
+  renderPedidos();
+}
+function _tituloZona(z){ return z==='SIN ZONA' ? 'Sin zona' : z.toLowerCase().replace(/(^|\s)\S/g,c=>c.toUpperCase()); }
+function _fechaCortaPed(f){
+  if(!f) return 'Sin fecha';
+  const k=f.split(' ')[0].split('T')[0].split('-');
+  if(k.length!==3||k[0].length!==4) return f;
+  const d=new Date(Number(k[0]),Number(k[1])-1,Number(k[2]));
+  const dias=['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'];
+  const meses=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
+  return dias[d.getDay()]+' '+d.getDate()+' '+meses[d.getMonth()];
+}
+function renderPedidosPorZona(pendientes, list){
+  const ORDEN=['XALAPA','SAN MARCOS','COATEPEC','XICO'];
+  const extra=[...new Set(pendientes.map(p=>p.zona||'SIN ZONA'))].filter(z=>!ORDEN.includes(z))
+    .sort((a,b)=>a==='SIN ZONA'?1:b==='SIN ZONA'?-1:a.localeCompare(b));
+  _zonasPed=[...ORDEN,...extra];
+  if(zonaAbierta && !_zonasPed.includes(zonaAbierta)) zonaAbierta=null;
+  const porZona={}; _zonasPed.forEach(z=>porZona[z]=[]);
+  pendientes.forEach(p=>porZona[p.zona||'SIN ZONA'].push(p));
+  const btns=_zonasPed.map((z,i)=>{
+    const arr=porZona[z], tot=arr.reduce((s,p)=>s+Number(p.precio||0),0), on=zonaAbierta===z;
+    return `<button type="button" class="zbtn${on?' on':''}${arr.length?'':' vacia'}" aria-pressed="${on}" onclick="toggleZonaPedidos(${i})">
+      <span class="zt">📍 ${on?'Ocultar':'Ver'} pedidos de ${_tituloZona(z)}</span>
+      <span class="zs">${arr.length?arr.length+' pedido'+(arr.length>1?'s':'')+' · '+fmt(tot):'Sin pedidos'}</span></button>`;
+  }).join('');
+  let panel='';
+  if(zonaAbierta){
+    const arr=[...porZona[zonaAbierta]].sort((a,b)=>String(a.fecha||'9999').localeCompare(String(b.fecha||'9999'))||(a.num-b.num));
+    if(!arr.length){
+      panel=`<div class="zpanel"><p style="margin:12px 0;font-size:13px;color:var(--warm-gray)">No hay pedidos pendientes en ${_tituloZona(zonaAbierta)}.</p></div>`;
+    } else {
+      const hoyISO=toLocalISO(new Date());
+      let dia='', h='';
+      arr.forEach(p=>{
+        const dk=(p.fecha||'').split(' ')[0].split('T')[0];
+        if(dk!==dia){
+          dia=dk;
+          const atr=dk&&dk<hoyISO, hoy=dk===hoyISO;
+          h+=`<div class="zdia">${_fechaCortaPed(p.fecha)}${atr?'<span class="tg atr">Atrasado</span>':''}${hoy?'<span class="tg hoy">Hoy</span>':''}</div>`;
+        }
+        const pago=p.forma_pago&&p.forma_pago!=='pendiente'?(p.forma_pago==='efectivo'?'Efectivo':'Transferencia'):'Pago al entregar';
+        const entrega=p.tipo_entrega==='domicilio'?'📍 '+(p.ubicacion||'Sin dirección'):'🏪 Pasa a recoger';
+        h+=`<div class="zord">
+          <div class="zord-main">
+            <div class="zord-l1"><span class="n">#${String(p.num).padStart(2,'0')}</span><span class="c">${p.cliente}</span>${p.precio?`<span class="m">${fmt(p.precio)}</span>`:''}</div>
+            <div class="zord-l2">${p.producto}${p.cantidad>1?' ×'+p.cantidad:''} · ${entrega} · ${pago}${p.hora?' · '+p.hora:''}${p.notas?'<br>💬 '+p.notas:''}</div>
+          </div>
+          <div class="zord-act">
+            <button class="btn btn-outline btn-sm ib" title="Editar" aria-label="Editar" onclick="abrirEditarPedido(${p.id})">✎</button>
+            <button class="btn btn-outline btn-sm ib" title="Entregado sin pago" aria-label="Entregado sin pago" onclick="marcarEntregado(${p.id})" style="color:#4A6E8C;border-color:#6B8BAE">📦</button>
+            <button class="btn btn-danger btn-sm ib" title="Cancelar" aria-label="Cancelar" onclick="updatePedidoStatus(${p.id},'cancelado')">✕</button>
+            <button class="btn btn-success btn-sm" onclick="updatePedidoStatus(${p.id},'finalizado')">✓ Finalizado</button>
+          </div>
+        </div>`;
+      });
+      panel=`<div class="zpanel">${h}</div>`;
+    }
+  }
+  list.innerHTML=`<div class="zbtns">${btns}</div>${panel}`;
+}
+
 function renderPedidos() {
   const list=document.getElementById('pedidos-list');
   const usaMes=['finalizado','cancelado','todos'].includes(pedidoFiltro);
@@ -1964,6 +2187,7 @@ function renderPedidos() {
     const sufijo = usaMes && pedMes!=='all' ? ' en '+mesLabel(pedMes) : '';
     list.innerHTML=`<div class="empty-state"><div class="es-icon">◎</div><p>${(msgs[pedidoFiltro]||'Sin pedidos')+sufijo}</p></div>`;return;
   }
+  if(pedidoFiltro==='pendiente'){renderPedidosPorZona(filtrados,list);return;}
   const sorted=[...filtrados].sort((a,b)=>({pendiente:0,entregado:1,finalizado:2,cancelado:3}[a.status]||0)-({pendiente:0,entregado:1,finalizado:2,cancelado:3}[b.status]||0));
   list.innerHTML=sorted.map(p=>`
     <div class="pedido-card ${p.status!=='pendiente'?p.status:''}" style="${p.status==='entregado'?'border-left-color:#6B8BAE;opacity:1':''}">
