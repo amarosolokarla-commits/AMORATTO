@@ -204,10 +204,15 @@ tbody td{padding:11px 13px;color:var(--espresso);}
 .zbtn .zt{font-size:13px;font-weight:500;}
 .zbtn .zs{font-size:11px;color:var(--warm-gray);}
 .zpanel{background:var(--white);border-radius:4px;padding:4px 16px 10px;box-shadow:0 2px 8px var(--shadow);margin-bottom:14px;}
-.zdia{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--warm-gray);padding:12px 0 4px;display:flex;gap:8px;align-items:center;}
-.zdia .tg{font-size:10px;padding:1px 7px;border-radius:10px;letter-spacing:0;text-transform:none;}
-.zdia .tg.atr{background:#F6DADA;color:#8A2B2B;}
-.zdia .tg.hoy{background:#F3E6BE;color:#6B5310;}
+.zdia{font-size:14px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:#3B2F1E;background:#F1E4BF;border-left:4px solid var(--gold);padding:8px 12px;margin:14px 0 4px;border-radius:2px;display:flex;gap:10px;align-items:center;}
+.zdia:first-child{margin-top:10px;}
+.zdia .tg{font-size:11px;font-weight:600;padding:2px 9px;border-radius:10px;letter-spacing:.03em;text-transform:none;}
+.zdia .tg.atr{background:#B03A3A;color:#fff;}
+.zdia .tg.hoy{background:#3B2F1E;color:#F6E7B8;}
+.zdia.atr{background:#F6DADA;border-left-color:#B03A3A;}
+.zdia.hoyd{background:#E9D08A;}
+.zord-l1 .hr{font-size:12px;font-weight:600;background:#3B2F1E;color:#F6E7B8;padding:2px 8px;border-radius:3px;font-variant-numeric:lining-nums;}
+.zord-l1 .hr.sin{background:#EEE;color:#888;font-weight:400;}
 .zord{display:flex;gap:12px;align-items:center;padding:10px 0;border-top:1px solid rgba(0,0,0,.08);}
 .zord-main{flex:1;min-width:0;}
 .zord-l1{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;font-size:14px;}
@@ -716,7 +721,7 @@ tbody td{padding:11px 13px;color:var(--espresso);}
       <div class="form-grid" style="margin-bottom:18px">
         <div class="form-group"><label>Cliente *</label><input type="text" id="ped-cliente" placeholder="Nombre completo"></div>
         <div class="form-group"><label>Fecha de Entrega *</label><input type="date" id="ped-fecha"></div>
-        <div class="form-group"><label>Hora de Entrega</label><input type="time" id="ped-hora"></div>
+        <div class="form-group"><label>Hora de Entrega *</label><input type="time" id="ped-hora"></div>
         <div class="form-group"><label>Tipo de Entrega</label><select id="ped-tipo-entrega" onchange="toggleUbicacion()"><option value="recoger">Pasa a recoger</option><option value="domicilio">Entrega a domicilio</option></select></div>
         <div class="form-group full" id="grupo-ubicacion" style="display:none"><label>Dirección</label><input type="text" id="ped-ubicacion" placeholder="Dirección de entrega"></div>
         <div class="form-group full"><label>Notas</label><input type="text" id="ped-notas" placeholder="Ej. Sin azúcar, dedicatoria..."></div>
@@ -867,7 +872,7 @@ tbody td{padding:11px 13px;color:var(--espresso);}
       <div class="form-grid" style="margin-bottom:16px">
         <div class="form-group"><label>Cliente *</label><input type="text" id="edit-ped-cliente"></div>
         <div class="form-group"><label>Fecha de Entrega *</label><input type="date" id="edit-ped-fecha"></div>
-        <div class="form-group"><label>Hora de Entrega</label><input type="time" id="edit-ped-hora"></div>
+        <div class="form-group"><label>Hora de Entrega *</label><input type="time" id="edit-ped-hora"></div>
         <div class="form-group"><label>Tipo de Entrega</label><select id="edit-ped-tipo-entrega" onchange="toggleUbicacionEdit()"><option value="recoger">Pasa a recoger</option><option value="domicilio">Entrega a domicilio</option></select></div>
         <div class="form-group full" id="edit-grupo-ubicacion" style="display:none"><label>Dirección</label><input type="text" id="edit-ped-ubicacion"></div>
         <div class="form-group full"><label>Notas</label><input type="text" id="edit-ped-notas"></div>
@@ -1683,7 +1688,10 @@ function toggleUbicacion(){document.getElementById('grupo-ubicacion').style.disp
 async function savePedido() {
   const cliente=document.getElementById('ped-cliente').value.trim();
   const fecha=document.getElementById('ped-fecha').value;
-  if(!cliente||!fecha){toast('⚠ Completa cliente y fecha');return;}
+  const horaV=document.getElementById('ped-hora').value;
+  if(!cliente){toast('⚠ Falta el nombre del cliente');return;}
+  if(!fecha){toast('⚠ Falta la fecha de entrega');return;}
+  if(!horaV){toast('⚠ Falta la hora de entrega');return;}
   const ids=Object.keys(pedidoItems);
   if(ids.length===0){toast('⚠ Agrega al menos un producto');return;}
   // Build producto string and total
@@ -2075,6 +2083,8 @@ function abrirEditarPedido(id) {
 async function guardarEdicionPedido() {
   const id=Number(document.getElementById('edit-ped-id').value);
   const ped=state.pedidos.find(p=>p.id===id);if(!ped)return;
+  if(!document.getElementById('edit-ped-fecha').value){toast('⚠ Falta la fecha de entrega');return;}
+  if(!document.getElementById('edit-ped-hora').value){toast('⚠ Falta la hora de entrega');return;}
   const ids=Object.keys(editPedidoItems);
   if(ids.length===0){toast('⚠ Agrega al menos un producto');return;}
   const parts=ids.map(pid=>{const p=state.productos.find(x=>x.id==pid);return p.nombre+(editPedidoItems[pid]>1?' ×'+editPedidoItems[pid]:'');});
@@ -2103,6 +2113,7 @@ async function guardarEdicionPedido() {
 
 let zonaAbierta = null;
 let _zonasPed = [];
+function _prodTexto(p){ const t=p.producto||''; return t+((Number(p.cantidad)>1 && !/[×x]\s*\d+/i.test(t))?' ×'+p.cantidad:''); }
 function toggleZonaPedidos(i){
   const z=_zonasPed[i];
   zonaAbierta = (zonaAbierta===z) ? null : z;
@@ -2134,7 +2145,8 @@ function renderPedidosPorZona(pendientes, list){
   }).join('');
   let panel='';
   if(zonaAbierta){
-    const arr=[...porZona[zonaAbierta]].sort((a,b)=>String(a.fecha||'9999').localeCompare(String(b.fecha||'9999'))||(a.num-b.num));
+    const kf=p=>(p.fecha||'9999-99-99').split(' ')[0].split('T')[0];
+    const arr=[...porZona[zonaAbierta]].sort((a,b)=>kf(a).localeCompare(kf(b))||String(a.hora||'99:99').localeCompare(String(b.hora||'99:99'))||(a.num-b.num));
     if(!arr.length){
       panel=`<div class="zpanel"><p style="margin:12px 0;font-size:13px;color:var(--warm-gray)">No hay pedidos pendientes en ${_tituloZona(zonaAbierta)}.</p></div>`;
     } else {
@@ -2145,14 +2157,14 @@ function renderPedidosPorZona(pendientes, list){
         if(dk!==dia){
           dia=dk;
           const atr=dk&&dk<hoyISO, hoy=dk===hoyISO;
-          h+=`<div class="zdia">${_fechaCortaPed(p.fecha)}${atr?'<span class="tg atr">Atrasado</span>':''}${hoy?'<span class="tg hoy">Hoy</span>':''}</div>`;
+          h+=`<div class="zdia${atr?' atr':''}${hoy?' hoyd':''}">${_fechaCortaPed(p.fecha)}${atr?'<span class="tg atr">Atrasado</span>':''}${hoy?'<span class="tg hoy">Hoy</span>':''}</div>`;
         }
         const pago=p.forma_pago&&p.forma_pago!=='pendiente'?(p.forma_pago==='efectivo'?'Efectivo':'Transferencia'):'Pago al entregar';
         const entrega=p.tipo_entrega==='domicilio'?'📍 '+(p.ubicacion||'Sin dirección'):'🏪 Pasa a recoger';
         h+=`<div class="zord">
           <div class="zord-main">
-            <div class="zord-l1"><span class="n">#${String(p.num).padStart(2,'0')}</span><span class="c">${p.cliente}</span>${p.precio?`<span class="m">${fmt(p.precio)}</span>`:''}</div>
-            <div class="zord-l2">${p.producto}${p.cantidad>1?' ×'+p.cantidad:''} · ${entrega} · ${pago}${p.hora?' · '+p.hora:''}${p.notas?'<br>💬 '+p.notas:''}</div>
+            <div class="zord-l1">${p.hora?`<span class="hr">${p.hora}</span>`:'<span class="hr sin">Sin hora</span>'}<span class="n">#${String(p.num).padStart(2,'0')}</span><span class="c">${p.cliente}</span>${p.precio?`<span class="m">${fmt(p.precio)}</span>`:''}</div>
+            <div class="zord-l2">${_prodTexto(p)} · ${entrega} · ${pago}${p.notas?'<br>💬 '+p.notas:''}</div>
           </div>
           <div class="zord-act">
             <button class="btn btn-outline btn-sm ib" title="Editar" aria-label="Editar" onclick="abrirEditarPedido(${p.id})">✎</button>
@@ -2195,7 +2207,7 @@ function renderPedidos() {
       <div class="pedido-info">
         <div class="pedido-name">${p.cliente}</div>
         <div class="pedido-details">
-          📦 ${p.producto}${p.cantidad>1?' ×'+p.cantidad:''} ${p.precio?'· '+fmt(p.precio):''}<br>
+          📦 ${_prodTexto(p)} ${p.precio?'· '+fmt(p.precio):''}<br>
           ${p.forma_pago&&p.forma_pago!=='pendiente'?(p.forma_pago==='efectivo'?'💵 Efectivo':'📲 Transferencia'):'⏳ Pago al entregar'} &nbsp;·&nbsp;
           📅 ${p.fecha}${p.hora?' a las '+p.hora:''}<br>
           ${p.tipo_entrega==='domicilio'?'📍 '+(p.ubicacion||'Sin dirección'):'🏪 Pasa a recoger'}
