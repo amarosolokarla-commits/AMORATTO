@@ -196,6 +196,14 @@ tbody td{padding:11px 13px;color:var(--espresso);}
 .pedido-num{font-family:'Cormorant Garamond',serif;font-size:26px;font-weight:300;color:var(--gold-dark);min-width:46px;}
 .pedido-info{flex:1;}
 .pedido-name{font-size:14px;font-weight:500;margin-bottom:3px;}
+.dchip{display:inline-flex;align-items:center;gap:6px;padding:7px 14px;font-size:12px;font-family:inherit;color:inherit;background:var(--white);border:1px solid rgba(0,0,0,.14);border-radius:20px;cursor:pointer;}
+.dchip:hover{border-color:var(--gold);}
+.dchip.on{background:#3B2F1E;color:#F6E7B8;border-color:#3B2F1E;}
+.dchip.vacio{opacity:.5;}
+.dchip .dn{font-size:11px;font-weight:600;background:rgba(0,0,0,.08);border-radius:10px;padding:0 7px;}
+.dchip.on .dn{background:rgba(246,231,184,.22);}
+#ped-dia-bar{gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:14px;}
+#ped-dia-bar .dlbl{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--warm-gray);margin-right:2px;}
 .zbtns{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:12px;}
 .zbtn{display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding:12px 14px;text-align:left;background:var(--white);border:1px solid rgba(0,0,0,.12);border-radius:4px;cursor:pointer;font-family:inherit;color:inherit;box-shadow:0 1px 4px var(--shadow);}
 .zbtn:hover{border-color:var(--gold);}
@@ -535,6 +543,7 @@ tbody td{padding:11px 13px;color:var(--espresso);}
           <div id="porcobrar-lista" style="display:flex;gap:8px;flex-wrap:wrap"></div>
         </div>
         <!-- RESUMEN DE PRODUCCIÓN POR DÍA DE ENTREGA -->
+        <div id="ped-dia-bar" style="display:none"></div>
         <div id="produccion-resumen" style="margin-bottom:18px;display:none">
           <div id="produccion-por-dia" class="pm"></div>
         </div>
@@ -1986,12 +1995,40 @@ function renderPorCobrar() {
     </div>`).join('');
 }
 
+let diaFiltro = 'todos';
+function _keyDia(p){ return (p.fecha||'').split(' ')[0].split('T')[0]; }
+function pasaFiltroDia(p){
+  if(diaFiltro==='todos') return true;
+  const k=_keyDia(p), hoy=toLocalISO(new Date());
+  if(diaFiltro==='hoy') return k===hoy;
+  if(diaFiltro==='manana') return k===sumarDias(hoy,1);
+  if(diaFiltro==='atrasados') return !!k && k<hoy;
+  return k===diaFiltro;
+}
+function setDiaFiltro(v){
+  diaFiltro=v||'todos';
+  renderProduccion(); renderPedidos();
+}
+function renderFiltroDia(todos){
+  const bar=document.getElementById('ped-dia-bar'); if(!bar) return;
+  if(!todos.length){bar.style.display='none';return;}
+  const hoy=toLocalISO(new Date()), man=sumarDias(hoy,1);
+  const cnt=f=>todos.filter(p=>{const k=_keyDia(p);return f==='hoy'?k===hoy:f==='manana'?k===man:f==='atrasados'?(!!k&&k<hoy):true;}).length;
+  const esFecha=!['todos','hoy','manana','atrasados'].includes(diaFiltro);
+  const chip=(v,txt,n)=>`<button type="button" class="dchip${diaFiltro===v?' on':''}${n===0&&v!=='todos'?' vacio':''}" aria-pressed="${diaFiltro===v}" onclick="setDiaFiltro('${v}')">${txt} <span class="dn">${n}</span></button>`;
+  bar.style.display='flex';
+  bar.innerHTML=`<span class="dlbl">Ver:</span>`+chip('todos','Todos',cnt('todos'))+chip('atrasados','Atrasados',cnt('atrasados'))+chip('hoy','Hoy',cnt('hoy'))+chip('manana','Mañana',cnt('manana'))+
+    `<label class="dchip${esFecha?' on':''}" style="cursor:pointer">Otro día <input type="date" value="${esFecha?diaFiltro:''}" onchange="setDiaFiltro(this.value)" style="border:none;background:transparent;font:inherit;color:inherit;padding:0;margin-left:4px"></label>`;
+}
 function renderProduccion() {
-  const pendientes = state.pedidos.filter(p=>p.status==='pendiente');
+  const todosPend = state.pedidos.filter(p=>p.status==='pendiente');
+  const pendientes = todosPend.filter(pasaFiltroDia);
   const resumenEl = document.getElementById('produccion-resumen');
   const contEl = document.getElementById('produccion-por-dia');
   if(!resumenEl||!contEl) return;
-  if(pendientes.length===0){resumenEl.style.display='none';return;}
+  renderFiltroDia(todosPend);
+  if(todosPend.length===0){resumenEl.style.display='none';return;}
+  if(pendientes.length===0){resumenEl.style.display='block';contEl.innerHTML='<div style="padding:22px;text-align:center;color:var(--warm-gray);font-size:13px">No hay pedidos pendientes para ese día.</div>';return;}
 
   function parseProdList(productoStr, cantidadDefault) {
     const items = {};
@@ -2314,7 +2351,7 @@ function renderPedidos() {
     const sufijo = usaMes && pedMes!=='all' ? ' en '+mesLabel(pedMes) : '';
     list.innerHTML=`<div class="empty-state"><div class="es-icon">◎</div><p>${(msgs[pedidoFiltro]||'Sin pedidos')+sufijo}</p></div>`;return;
   }
-  if(pedidoFiltro==='pendiente'){renderPedidosPorZona(filtrados,list);return;}
+  if(pedidoFiltro==='pendiente'){renderPedidosPorZona(filtrados.filter(pasaFiltroDia),list);return;}
   const sorted=[...filtrados].sort((a,b)=>({pendiente:0,entregado:1,finalizado:2,cancelado:3}[a.status]||0)-({pendiente:0,entregado:1,finalizado:2,cancelado:3}[b.status]||0));
   list.innerHTML=sorted.map(p=>`
     <div class="pedido-card ${p.status!=='pendiente'?p.status:''}" style="${p.status==='entregado'?'border-left-color:#6B8BAE;opacity:1':''}">
