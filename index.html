@@ -202,7 +202,10 @@ tbody td{padding:11px 13px;color:var(--espresso);}
 .dchip.vacio{opacity:.5;}
 .dchip .dn{font-size:11px;font-weight:600;background:rgba(0,0,0,.08);border-radius:10px;padding:0 7px;}
 .dchip.on .dn{background:rgba(246,231,184,.22);}
-#ped-dia-bar{gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:14px;}
+#ped-dia-bar{margin-bottom:14px;}
+#ped-dia-bar .frow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;}
+.dchip input[type=date]{border:none;background:transparent;font:inherit;color:inherit;padding:0;margin-left:2px;}
+.dchip.on input[type=date]{color-scheme:dark;}
 #ped-dia-bar .dlbl{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--warm-gray);margin-right:2px;}
 .zbtns{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:12px;}
 .zbtn{display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding:12px 14px;text-align:left;background:var(--white);border:1px solid rgba(0,0,0,.12);border-radius:4px;cursor:pointer;font-family:inherit;color:inherit;box-shadow:0 1px 4px var(--shadow);}
@@ -1995,40 +1998,86 @@ function renderPorCobrar() {
     </div>`).join('');
 }
 
-let diaFiltro = 'todos';
+let diaFiltro = 'todos', diaDesde = '', diaHasta = '', fTam = '', fSab = '';
 function _keyDia(p){ return (p.fecha||'').split(' ')[0].split('T')[0]; }
-function pasaFiltroDia(p){
-  if(diaFiltro==='todos') return true;
-  const k=_keyDia(p), hoy=toLocalISO(new Date());
-  if(diaFiltro==='hoy') return k===hoy;
-  if(diaFiltro==='manana') return k===sumarDias(hoy,1);
-  if(diaFiltro==='atrasados') return !!k && k<hoy;
-  return k===diaFiltro;
+const TAMS={familiar:['Familiares',/FAMILIAR/i],grande:['Grandes',/\bGDE\b|GRANDE/i],individual:['Individuales',/INDIVIDUAL/i],mini:['Minis',/MINI/i]};
+const SABS={lotus:['Lotus',/LOTUS/i],tradicional:['Tradicional',/TRADICIONAL/i],fresa:['Fresa',n=>/FRESA/i.test(n)&&!/MERMELADA/i.test(n)],mermelada:['Mermelada',/MERMELADA/i]};
+function _testRx(r,n){ return typeof r==='function' ? r(n) : r.test(n); }
+function _itemsProd(p){
+  const items={}; const txt=p.producto||''; if(!txt) return items;
+  const parts=txt.split(','); const multi=parts.length>1;
+  parts.forEach(part=>{
+    const t=part.trim(); const m=t.match(/^(.+?)\s*[×x](\d+)\s*$/i);
+    if(m){items[m[1].trim()]=(items[m[1].trim()]||0)+Number(m[2]);}
+    else{const n=t.replace(/\s*—.*$/,'').trim(); if(n) items[n]=(items[n]||0)+(multi?1:(Number(p.cantidad)||1));}
+  });
+  return items;
 }
-function setDiaFiltro(v){
-  diaFiltro=v||'todos';
+function lineaPasaProd(n,tam,sab){
+  tam=tam===undefined?fTam:tam; sab=sab===undefined?fSab:sab;
+  if(tam && !_testRx(TAMS[tam][1],n)) return false;
+  if(sab && !_testRx(SABS[sab][1],n)) return false;
+  return true;
+}
+function pedidoPasaProd(p,tam,sab){
+  tam=tam===undefined?fTam:tam; sab=sab===undefined?fSab:sab;
+  if(!tam&&!sab) return true;
+  return Object.keys(_itemsProd(p)).some(n=>lineaPasaProd(n,tam,sab));
+}
+function _pasaDia(p,f,desde,hasta){
+  if(f==='todos') return true;
+  const k=_keyDia(p), hoy=toLocalISO(new Date());
+  if(f==='hoy') return k===hoy;
+  if(f==='manana') return k===sumarDias(hoy,1);
+  if(f==='atrasados') return !!k && k<hoy;
+  if(f==='rango') return !!k && (!desde||k>=desde) && (!hasta||k<=hasta);
+  return true;
+}
+function pasaFiltroDia(p){ return _pasaDia(p,diaFiltro,diaDesde,diaHasta); }
+function pasaFiltros(p){ return pasaFiltroDia(p) && pedidoPasaProd(p); }
+function setDiaFiltro(v){ diaFiltro=v||'todos'; diaDesde=''; diaHasta=''; renderProduccion(); renderPedidos(); }
+function setRango(){
+  let d=(document.getElementById('f-desde')||{}).value||'', h=(document.getElementById('f-hasta')||{}).value||'';
+  if(d&&h&&d>h){const t=d;d=h;h=t;}
+  diaDesde=d; diaHasta=h; diaFiltro=(d||h)?'rango':'todos';
   renderProduccion(); renderPedidos();
 }
+function setProdFiltro(grupo,v){
+  if(grupo==='tam') fTam=(fTam===v?'':v); else fSab=(fSab===v?'':v);
+  renderProduccion(); renderPedidos();
+}
+function limpiarFiltros(){ diaFiltro='todos'; diaDesde=''; diaHasta=''; fTam=''; fSab=''; renderProduccion(); renderPedidos(); }
 function renderFiltroDia(todos){
   const bar=document.getElementById('ped-dia-bar'); if(!bar) return;
   if(!todos.length){bar.style.display='none';return;}
-  const hoy=toLocalISO(new Date()), man=sumarDias(hoy,1);
-  const cnt=f=>todos.filter(p=>{const k=_keyDia(p);return f==='hoy'?k===hoy:f==='manana'?k===man:f==='atrasados'?(!!k&&k<hoy):true;}).length;
-  const esFecha=!['todos','hoy','manana','atrasados'].includes(diaFiltro);
-  const chip=(v,txt,n)=>`<button type="button" class="dchip${diaFiltro===v?' on':''}${n===0&&v!=='todos'?' vacio':''}" aria-pressed="${diaFiltro===v}" onclick="setDiaFiltro('${v}')">${txt} <span class="dn">${n}</span></button>`;
-  bar.style.display='flex';
-  bar.innerHTML=`<span class="dlbl">Ver:</span>`+chip('todos','Todos',cnt('todos'))+chip('atrasados','Atrasados',cnt('atrasados'))+chip('hoy','Hoy',cnt('hoy'))+chip('manana','Mañana',cnt('manana'))+
-    `<label class="dchip${esFecha?' on':''}" style="cursor:pointer">Otro día <input type="date" value="${esFecha?diaFiltro:''}" onchange="setDiaFiltro(this.value)" style="border:none;background:transparent;font:inherit;color:inherit;padding:0;margin-left:4px"></label>`;
+  const conProd=todos.filter(p=>pedidoPasaProd(p));
+  const cDia=f=>conProd.filter(p=>_pasaDia(p,f,'','')).length;
+  const chipD=(v,txt)=>{const n=cDia(v);return `<button type="button" class="dchip${diaFiltro===v?' on':''}${n===0&&v!=='todos'?' vacio':''}" aria-pressed="${diaFiltro===v}" onclick="setDiaFiltro('${v}')">${txt} <span class="dn">${n}</span></button>`;};
+  const enDia=todos.filter(p=>pasaFiltroDia(p));
+  const chipP=(g,k,txt)=>{
+    const on=(g==='tam'?fTam:fSab)===k;
+    const n=enDia.filter(p=>g==='tam'?pedidoPasaProd(p,k,fSab):pedidoPasaProd(p,fTam,k)).length;
+    return `<button type="button" class="dchip${on?' on':''}${n===0?' vacio':''}" aria-pressed="${on}" onclick="setProdFiltro('${g}','${k}')">${txt} <span class="dn">${n}</span></button>`;
+  };
+  const hayFiltro=diaFiltro!=='todos'||fTam||fSab;
+  bar.style.display='block';
+  bar.innerHTML=
+   `<div class="frow"><span class="dlbl">Día:</span>`+chipD('todos','Todos')+chipD('atrasados','Atrasados')+chipD('hoy','Hoy')+chipD('manana','Mañana')+
+   `<label class="dchip${diaFiltro==='rango'?' on':''}">Desde <input type="date" id="f-desde" value="${diaDesde}" onchange="setRango()"></label>`+
+   `<label class="dchip${diaFiltro==='rango'?' on':''}">Hasta <input type="date" id="f-hasta" value="${diaHasta}" onchange="setRango()"></label></div>`+
+   `<div class="frow"><span class="dlbl">Tipo:</span>`+Object.keys(TAMS).map(k=>chipP('tam',k,TAMS[k][0])).join('')+
+   `<span class="dlbl" style="margin-left:10px">Sabor:</span>`+Object.keys(SABS).map(k=>chipP('sab',k,SABS[k][0])).join('')+
+   (hayFiltro?`<button type="button" class="dchip" onclick="limpiarFiltros()" style="border-style:dashed">✕ Quitar filtros</button>`:'')+`</div>`;
 }
 function renderProduccion() {
   const todosPend = state.pedidos.filter(p=>p.status==='pendiente');
-  const pendientes = todosPend.filter(pasaFiltroDia);
+  const pendientes = todosPend.filter(pasaFiltros);
   const resumenEl = document.getElementById('produccion-resumen');
   const contEl = document.getElementById('produccion-por-dia');
   if(!resumenEl||!contEl) return;
   renderFiltroDia(todosPend);
   if(todosPend.length===0){resumenEl.style.display='none';return;}
-  if(pendientes.length===0){resumenEl.style.display='block';contEl.innerHTML='<div style="padding:22px;text-align:center;color:var(--warm-gray);font-size:13px">No hay pedidos pendientes para ese día.</div>';return;}
+  if(pendientes.length===0){resumenEl.style.display='block';contEl.innerHTML='<div style="padding:22px;text-align:center;color:var(--warm-gray);font-size:13px">No hay pedidos pendientes con esos filtros.</div>';return;}
 
   function parseProdList(productoStr, cantidadDefault) {
     const items = {};
@@ -2102,6 +2151,7 @@ function renderProduccion() {
       const z = p.zona||'SIN ZONA';
       if(!zonaProds[z]) zonaProds[z]={};
       Object.entries(parseProdList(p.producto, p.cantidad)).forEach(([n,q])=>{
+        if(!lineaPasaProd(n)) return;
         conteo[n]=(conteo[n]||0)+q;
         zonaProds[z][n]=(zonaProds[z][n]||0)+q;
       });
@@ -2351,7 +2401,7 @@ function renderPedidos() {
     const sufijo = usaMes && pedMes!=='all' ? ' en '+mesLabel(pedMes) : '';
     list.innerHTML=`<div class="empty-state"><div class="es-icon">◎</div><p>${(msgs[pedidoFiltro]||'Sin pedidos')+sufijo}</p></div>`;return;
   }
-  if(pedidoFiltro==='pendiente'){renderPedidosPorZona(filtrados.filter(pasaFiltroDia),list);return;}
+  if(pedidoFiltro==='pendiente'){renderPedidosPorZona(filtrados.filter(pasaFiltros),list);return;}
   const sorted=[...filtrados].sort((a,b)=>({pendiente:0,entregado:1,finalizado:2,cancelado:3}[a.status]||0)-({pendiente:0,entregado:1,finalizado:2,cancelado:3}[b.status]||0));
   list.innerHTML=sorted.map(p=>`
     <div class="pedido-card ${p.status!=='pendiente'?p.status:''}" style="${p.status==='entregado'?'border-left-color:#6B8BAE;opacity:1':''}">
